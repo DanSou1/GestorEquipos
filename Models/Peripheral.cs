@@ -29,6 +29,19 @@ namespace GestorEquipos.Models
         [Required]
         public bool Estado { get; set; } = true;
 
+        // Foto del estado físico al registrar el periférico en el inventario — siempre
+        // opcional, nunca bloquea AddAsync. Mismo criterio que Desktop.FotoFileName.
+        [MaxLength(100)]
+        public string? FotoFileName { get; set; }
+        [MaxLength(100)]
+        public string? FotoContentType { get; set; }
+        [MaxLength(100)]
+        public string? FotoNovedadFileName { get; set; }
+        [MaxLength(100)]
+        public string? FotoNovedadContentType { get; set; }
+        [MaxLength(300)]
+        public string? NovedadDescripcion { get; set; }
+
         public Desktop? Desktop { get; set; }
         public PeripheralType PeripheralType { get; set; } = null!;
         public ICollection<PeripheralAssignment> Assignments { get; set; } = new List<PeripheralAssignment>();

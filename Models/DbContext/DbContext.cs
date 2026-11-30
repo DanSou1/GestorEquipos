@@ -37,6 +37,8 @@ public class MyDbContext : DbContext
     public DbSet<TipoCaso> TiposCaso { get; set; }
     public DbSet<CasoTI> CasosTI { get; set; }
     public DbSet<UserSavedSignature> UserSavedSignatures { get; set; }
+    public DbSet<CitaTI> CitasTI { get; set; }
+    public DbSet<SalaVirtualReserva> SalaVirtualReservas { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -74,6 +76,8 @@ public class MyDbContext : DbContext
         modelBuilder.Entity<TipoCaso>().ToTable("TipoCaso");
         modelBuilder.Entity<CasoTI>().ToTable("CasoTI");
         modelBuilder.Entity<UserSavedSignature>().ToTable("UserSavedSignature");
+        modelBuilder.Entity<CitaTI>().ToTable("CitaTI");
+        modelBuilder.Entity<SalaVirtualReserva>().ToTable("SalaVirtualReserva");
 
         modelBuilder.Entity<Users>()
             .HasIndex(u => u.Email)
@@ -114,6 +118,10 @@ public class MyDbContext : DbContext
         modelBuilder.Entity<TipoCaso>()
             .HasIndex(t => t.Nombre)
             .IsUnique();
+
+        modelBuilder.Entity<TipoCaso>()
+            .Property(t => t.RequiereAgendarCita)
+            .HasDefaultValue(false);
 
         modelBuilder.Entity<CasoTI>()
             .HasIndex(c => c.RatingToken)
@@ -351,6 +359,33 @@ public class MyDbContext : DbContext
             .HasOne(c => c.TipoCaso)
             .WithMany(t => t.Casos)
             .HasForeignKey(c => c.TipoCasoId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // Índice único filtrado: solo bloquea duplicados mientras Estado = Programada (0) —
+        // cancelar libera el slot sin borrar la fila, mismo mecanismo que RatingToken único en
+        // CasoTI. Defensa de última línea contra la condición de carrera; la primaria es el
+        // AnyAsync dentro de la transacción Serializable en CitaTIService.ScheduleAsync.
+        modelBuilder.Entity<CitaTI>()
+            .HasIndex(c => c.FechaHora)
+            .IsUnique()
+            .HasFilter("[Estado] = 0");
+
+        modelBuilder.Entity<CitaTI>()
+            .HasOne(c => c.CasoTI)
+            .WithMany()
+            .HasForeignKey(c => c.CasoTIId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<CitaTI>()
+            .HasOne(c => c.CreatedByUserSystem)
+            .WithMany()
+            .HasForeignKey(c => c.CreatedByUserSystemId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SalaVirtualReserva>()
+            .HasOne(r => r.CreatedByUsers)
+            .WithMany()
+            .HasForeignKey(r => r.CreatedByUsersId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

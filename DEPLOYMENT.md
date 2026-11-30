@@ -185,6 +185,28 @@ docker exec gestorequipos-db-1 /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U 
 ```
 (y copiarlo fuera del contenedor con `docker cp` si se quiere conservar en otro lado).
 
+### 5.1. Fotos adjuntas (equipos, periféricos, casos TI) (volumen `fotos`)
+
+Las fotos opcionales que se adjuntan a un `CasoTI`, un `Desktop`/`Peripheral` al registrarlos, o a una fila de `Asignation`/`PeripheralAssignment` al entregar/dar de baja un equipo, se guardan en disco, **fuera de `wwwroot`** (para que nunca las sirva `UseStaticFiles` sin autenticación — se sirven únicamente vía las acciones `Foto`/`AsignacionFoto`/`AssignmentFoto` de cada controller, que ya heredan la autorización correspondiente). En el contenedor viven en `/app/App_Data/fotos`, mapeado al volumen `fotos` en `docker-compose.yml` (aditivo, no toca `dataprotection_keys` ni `sqldata`). El `Dockerfile` ya pre-crea esa carpeta y le da `chown` a `appuser` antes de `USER appuser`, para no repetir el bug de permisos que tuvo `dataprotection_keys` (ver sección 6) — pero **verificar explícitamente en el primer despliegue** con:
+```
+docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.net-override.yml exec web ls -la /app/App_Data/fotos
+```
+Si aparece como `root` en vez de uid 1000, aplicar el mismo workaround que `dataprotection_keys`:
+```
+docker run --rm -v gestorequipos_fotos:/data busybox chown -R 1000:1000 /data
+```
+Este volumen (con su nombre actual `fotos`) nunca se ha desplegado al servidor real — no hace falta migrar datos ni un volumen preexistente, es un volumen nuevo desde cero en el primer despliegue que incluya esta feature.
+
+Solo el nombre de archivo + content-type (y, para la foto de "novedad", una breve descripción de texto) se guardan en la base de datos — en `CasoTI.FotoFileName`/`FotoContentType`, y desde que se agregó soporte para equipos/periféricos, también en `Desktop`, `Peripheral`, `Asignation` y `PeripheralAssignment` (`FotoFileName`/`FotoContentType`/`FotoNovedadFileName`/`FotoNovedadContentType`/`NovedadDescripcion`). Los bytes nunca están en la base de datos.
+
+### 5.2. Sala Virtual (Zoom) — credenciales, sin volumen nuevo
+
+El módulo "Sala Virtual" crea/cancela reuniones reales en 2 cuentas Zoom licenciadas (`Zoom:Accounts` en `appsettings.json`) vía una app Server-to-Server OAuth del Zoom Marketplace. A diferencia de las fotos de Casos TI, **no persiste ningún archivo en disco** — todo lo que guarda (asunto, horario, `ZoomMeetingId`/`ZoomJoinUrl`/`ZoomPasscode`) vive en la tabla `SalaVirtualReserva` de la BD, así que no hace falta ningún volumen Docker nuevo.
+
+Variables de entorno nuevas en `.env` (ver `.env.example`): `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID` (ninguna de las dos es secreta) y `ZOOM_CLIENT_SECRET` (sí lo es — tratarla igual que `SMTP_APP_PASSWORD`). Se mapean en `docker-compose.yml` a `Zoom__AccountId`/`Zoom__ClientId`/`Zoom__ClientSecret`.
+
+Antes de desplegar, confirmar en el Zoom Marketplace (app "GestorEquipos - Salas Virtuales") que los scopes siguen activos: `meeting:write:meeting:admin` (crear), `meeting:delete:meeting:admin` (cancelar), `meeting:read:meeting:admin` (verificar existencia — usado para detectar si alguien borró la reunión directo en Zoom), `meeting:read:list_upcoming_meetings:admin` (calcular disponibilidad). Si el servidor real llega a usar cuentas Zoom distintas a las de desarrollo, actualizar `Zoom:Accounts` en `appsettings.json` (no son secretas, pueden ir directo en el archivo versionado).
+
 ## 6. Problemas ya resueltos (para no volver a perder tiempo en ellos)
 
 - **Login en bucle infinito de redirects:** el volumen `dataprotection_keys` tenía permisos de `root` en vez del usuario `appuser` (uid 1000) con el que corre el contenedor — rompía la generación del token antiforgery de la vista de Login. Se arregló con:
@@ -193,3 +215,4 @@ docker exec gestorequipos-db-1 /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U 
   ```
 - **Login redirige a `http://` sin el puerto `:8084` y cae en un 404 de otro servidor:** ver sección 3.3 (`$host` vs `$http_host`) y sección 3.2 (`ForwardedHeaders__KnownProxies`).
 - **No se puede recrear a alguien dado de baja con el mismo correo:** resuelto en el código (`UserAdminService.CreateAccountAsync` reactiva en vez de rechazar si la persona existente está inactiva) — no es un problema de infraestructura, ver el historial de commits.
+- **"Sala Virtual" muestra un horario como ocupado/disponible con unos segundos de retraso tras crear o cancelar una reunión:** no es un bug — el endpoint de Zoom `GET /users/{email}/meetings?type=upcoming` (usado para calcular disponibilidad) tiene unos segundos de latencia de propagación después de crear/borrar una reunión. El endpoint `GET /meetings/{id}` (usado para la sincronización que detecta si alguien borró una reunión directo en Zoom) es inmediato y no tiene este problema. No afecta la integridad de la reserva — la defensa real contra doble-reserva es la transacción `Serializable` + el chequeo contra la propia base de datos, el chequeo en vivo contra Zoom es una capa adicional, no la única.

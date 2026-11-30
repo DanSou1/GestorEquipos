@@ -5,7 +5,7 @@
 
 <h1>Reasignar periférico</h1>
 
-<form asp-controller="Peripheral" asp-action="Reassign" method="post">
+<form asp-controller="Peripheral" asp-action="Reassign" method="post" enctype="multipart/form-data">
     @Html.AntiForgeryToken()
     <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
     <input type="hidden" name="peripheralId" value="@peripheralId" />
@@ -14,6 +14,18 @@
         <select name="userId" class="form-select" asp-items="ViewBag.Users">
             <option value="">-- Selecciona --</option>
         </select>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Foto de entrega (opcional)</label>
+        <input type="file" name="foto" accept="image/*" class="form-control" />
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Foto de novedad (opcional)</label>
+        <input type="file" name="fotoNovedad" accept="image/*" class="form-control" />
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Descripción de la novedad (opcional)</label>
+        <textarea name="novedadDescripcion" class="form-control" rows="2" maxlength="300"></textarea>
     </div>
     <button type="submit" class="btn btn-primary">Asignar</button>
     <a asp-controller="Peripheral" asp-action="Details" asp-route-id="@peripheralId" class="btn btn-link">Cancelar</a>

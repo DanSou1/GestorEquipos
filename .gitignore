@@ -29,3 +29,7 @@ Thumbs.db
 
 # Variables de entorno de Docker (contraseñas)
 .env
+
+# Fotos adjuntas a equipos, periféricos y casos TI guardadas en disco en desarrollo local
+# (en el servidor real viven en el volumen Docker fotos, ver docker-compose.yml)
+App_Data/

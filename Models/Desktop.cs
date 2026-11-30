@@ -43,6 +43,20 @@ namespace GestorEquipos.Models
         [Required]
         public bool Estado { get; set; } = true;
 
+        // Foto del estado físico al registrar el equipo en el inventario — siempre opcional,
+        // nunca bloquea CreateAsync. Los bytes viven en disco (IFileStorageService), nunca en
+        // la BD, mismo criterio que CasoTI.FotoFileName.
+        [MaxLength(100)]
+        public string? FotoFileName { get; set; }
+        [MaxLength(100)]
+        public string? FotoContentType { get; set; }
+        [MaxLength(100)]
+        public string? FotoNovedadFileName { get; set; }
+        [MaxLength(100)]
+        public string? FotoNovedadContentType { get; set; }
+        [MaxLength(300)]
+        public string? NovedadDescripcion { get; set; }
+
         // Navigation properties
         public DesktopType DesktopType { get; set; }
         public OSVersion OSVersion { get; set; }

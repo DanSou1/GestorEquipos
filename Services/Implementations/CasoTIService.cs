@@ -2,6 +2,7 @@ using Gestor_Equipos.Data;
 using Gestor_Equipos.Services.Auth;
 using GestorEquipos.Models;
 using GestorEquipos.Models.ViewModels.CasoTI;
+using GestorEquipos.Models.ViewModels.CitaTI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -11,12 +12,14 @@ namespace Gestor_Equipos.Services.Implementations
     {
         private readonly MyDbContext _dbContext;
         private readonly IEmailService _emailService;
+        private readonly IFileStorageService _fileStorageService;
         private readonly ILogger<CasoTIService> _logger;
 
-        public CasoTIService(MyDbContext dbContext, IEmailService emailService, ILogger<CasoTIService> logger)
+        public CasoTIService(MyDbContext dbContext, IEmailService emailService, IFileStorageService fileStorageService, ILogger<CasoTIService> logger)
         {
             _dbContext = dbContext;
             _emailService = emailService;
+            _fileStorageService = fileStorageService;
             _logger = logger;
         }
 
@@ -65,6 +68,21 @@ namespace Gestor_Equipos.Services.Implementations
                 Estado = CasoTIEstado.Abierto,
                 CreatedAtUtc = DateTime.UtcNow
             };
+
+            if (vm.Foto is { Length: > 0 })
+            {
+                if (vm.Foto.Length > PhotoProcessor.MaxUploadBytes)
+                {
+                    throw new InvalidOperationException("La foto no debe superar los 8 MB.");
+                }
+
+                using var memoryStream = new MemoryStream();
+                await vm.Foto.CopyToAsync(memoryStream, ct);
+                var (processedBytes, contentType) = PhotoProcessor.Process(memoryStream.ToArray());
+
+                caso.FotoFileName = await _fileStorageService.SaveAsync(processedBytes, ".jpg", ct);
+                caso.FotoContentType = contentType;
+            }
 
             _dbContext.CasosTI.Add(caso);
             await _dbContext.SaveChangesAsync(ct);
@@ -138,12 +156,7 @@ namespace Gestor_Equipos.Services.Implementations
             }
 
             // Un Colaborador no puede ver el detalle de un caso ajeno, aunque conozca el id.
-            if (actingUserRole == AuthBootstrapper.ColaboradorRoleName && caso.PersonaUserId != actingUsersId)
-            {
-                return null;
-            }
-
-            if (actingUserRole == AuthBootstrapper.AuditorRoleName && caso.Estado != CasoTIEstado.Resuelto)
+            if (!CasoTIAccessRules.CanAccessCaso(caso, actingUsersId, actingUserRole))
             {
                 return null;
             }
@@ -153,6 +166,11 @@ namespace Gestor_Equipos.Services.Implementations
 
             var canDelete = caso.Estado == CasoTIEstado.Abierto &&
                 actingUserRole == AuthBootstrapper.ColaboradorRoleName && caso.PersonaUserId == actingUsersId;
+
+            var citaActiva = await _dbContext.CitasTI
+                .Where(c => c.CasoTIId == caso.Id && c.Estado == CitaTIEstado.Programada)
+                .Select(c => new CitaTIResumenViewModel { Id = c.Id, FechaHora = c.FechaHora })
+                .SingleOrDefaultAsync(ct);
 
             return new CasoTIDetailViewModel
             {
@@ -169,7 +187,10 @@ namespace Gestor_Equipos.Services.Implementations
                 Estado = caso.Estado,
                 ResolvedAtUtc = caso.ResolvedAtUtc,
                 CanResolve = canResolve,
-                CanDelete = canDelete
+                CanDelete = canDelete,
+                TieneFoto = caso.FotoFileName is not null,
+                RequiereAgendarCita = caso.TipoCaso.RequiereAgendarCita,
+                CitaActiva = citaActiva
             };
         }
 
@@ -315,6 +336,41 @@ namespace Gestor_Equipos.Services.Implementations
 
             _dbContext.CasosTI.Remove(caso);
             await _dbContext.SaveChangesAsync(ct);
+
+            // Best-effort: el borrado del caso ya quedó confirmado en la BD, un archivo huérfano
+            // en disco no tiene impacto de seguridad/correctud, solo espacio desperdiciado.
+            if (caso.FotoFileName is not null)
+            {
+                try
+                {
+                    await _fileStorageService.DeleteAsync(caso.FotoFileName, ct);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "No se pudo borrar el archivo de foto {FotoFileName} del caso {CasoId}.", caso.FotoFileName, caso.Id);
+                }
+            }
+        }
+
+        public async Task<(byte[] Content, string ContentType)?> GetFotoAsync(
+            int casoId, int actingUserSystemId, int actingUsersId, string actingUserRole, CancellationToken ct = default)
+        {
+            var caso = await _dbContext.CasosTI.SingleOrDefaultAsync(c => c.Id == casoId, ct);
+
+            // Deliberadamente sin distinguir "no existe" de "no autorizado" ni "sin foto" —
+            // mismo criterio que GetDetailAsync, para no filtrar existencia de casos ajenos.
+            if (caso is null || caso.FotoFileName is null || !CasoTIAccessRules.CanAccessCaso(caso, actingUsersId, actingUserRole))
+            {
+                return null;
+            }
+
+            var bytes = await _fileStorageService.ReadAsync(caso.FotoFileName, ct);
+            if (bytes is null)
+            {
+                return null;
+            }
+
+            return (bytes, caso.FotoContentType ?? "application/octet-stream");
         }
 
         public async Task<CasoTIRatingPromptViewModel?> GetRatingPromptAsync(Guid token, CancellationToken ct = default)

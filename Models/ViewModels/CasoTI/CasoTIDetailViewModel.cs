@@ -1,3 +1,5 @@
+using GestorEquipos.Models.ViewModels.CitaTI;
+
 namespace GestorEquipos.Models.ViewModels.CasoTI
 {
     public class CasoTIDetailViewModel
@@ -21,5 +23,10 @@ namespace GestorEquipos.Models.ViewModels.CasoTI
 
         // Solo el Colaborador dueño del caso, y solo mientras esté Abierto.
         public bool CanDelete { get; set; }
+
+        public bool TieneFoto { get; set; }
+
+        public bool RequiereAgendarCita { get; set; }
+        public CitaTIResumenViewModel? CitaActiva { get; set; }
     }
 }

@@ -1,0 +1,133 @@
+@using GestorEquipos.Models
+@model GestorEquipos.Models.ViewModels.SalaVirtual.SalaVirtualAgendaViewModel
+@{
+    ViewData["Title"] = "Sala Virtual";
+    string? error = ViewBag.Error;
+    string? success = ViewBag.Success;
+}
+
+<div class="section-header">
+    <h1>Sala Virtual</h1>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (!string.IsNullOrWhiteSpace(success))
+{
+    <div class="alert alert-success">@success</div>
+}
+
+<div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+<div class="app-card p-3 mb-3">
+    <h2 class="h5">Horarios ocupados (próximos días)</h2>
+    @if (!Model.Ocupados.Any())
+    {
+        <p class="text-muted mb-0">No hay horarios ocupados en los próximos días.</p>
+    }
+    else
+    {
+        <ul class="mb-0">
+            @foreach (var ocupado in Model.Ocupados)
+            {
+                <li>@ocupado.Inicio.ToString("dd/MM/yyyy HH:mm") - @ocupado.Fin.ToString("HH:mm")</li>
+            }
+        </ul>
+    }
+</div>
+
+@if (Model.PuedeReservar)
+{
+    <div class="app-card p-3 mb-3">
+        <h2 class="h5">Reservar sala virtual</h2>
+        <form asp-controller="SalaVirtual" asp-action="Reservar" method="post">
+            @Html.AntiForgeryToken()
+            <div class="mb-3">
+                <label class="form-label">Asunto</label>
+                <input name="Asunto" class="form-control" placeholder="Ej. Reunión de seguimiento" required />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Fecha y hora de inicio</label>
+                <input name="FechaHoraInicio" type="datetime-local" class="form-control" required />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Duración (minutos)</label>
+                <input name="DurationMinutes" type="number" min="1" max="480" value="30" class="form-control" required />
+            </div>
+            <div class="form-check mb-3">
+                <input name="Grabar" type="checkbox" value="true" class="form-check-input" id="grabarCheck" />
+                <label class="form-check-label" for="grabarCheck">¿Grabar la reunión?</label>
+            </div>
+            <button type="submit" class="btn btn-primary">Reservar</button>
+        </form>
+    </div>
+
+    <div class="app-card">
+        <h2 class="h5 p-3 mb-0">Mis reservas</h2>
+        <table class="app-table">
+            <thead>
+                <tr>
+                    <th>Asunto</th>
+                    <th>Fecha y hora</th>
+                    <th>Duración</th>
+                    <th>Grabar</th>
+                    <th>Link</th>
+                    <th>ID</th>
+                    <th>Passcode</th>
+                    <th>Estado</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var reserva in Model.MisReservas)
+                {
+                    <tr>
+                        <td>@reserva.Asunto</td>
+                        <td>@reserva.FechaHoraInicio.ToString("dd/MM/yyyy HH:mm")</td>
+                        <td>@reserva.DurationMinutes min</td>
+                        <td>@(reserva.Grabar ? "Sí" : "No")</td>
+                        <td>
+                            @if (reserva.Estado == SalaVirtualReservaEstado.Programada)
+                            {
+                                <a href="@reserva.JoinUrl" target="_blank" rel="noopener noreferrer">Unirse</a>
+                            }
+                            else
+                            {
+                                <span class="text-muted">-</span>
+                            }
+                        </td>
+                        <td>@reserva.MeetingId</td>
+                        <td>@(reserva.Passcode ?? "-")</td>
+                        <td>
+                            @if (reserva.Estado == SalaVirtualReservaEstado.Programada)
+                            {
+                                <span class="badge bg-warning text-dark">Programada</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">Cancelada</span>
+                            }
+                        </td>
+                        <td>
+                            @if (reserva.Estado == SalaVirtualReservaEstado.Programada)
+                            {
+                                <form asp-controller="SalaVirtual" asp-action="Cancelar" asp-route-id="@reserva.Id" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Cancelar</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        @if (!Model.MisReservas.Any())
+        {
+            <p class="text-muted p-3 mb-0">No tienes reservas.</p>
+        }
+    </div>
+}

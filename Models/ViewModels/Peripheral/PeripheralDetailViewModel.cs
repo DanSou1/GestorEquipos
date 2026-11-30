@@ -8,6 +8,8 @@ namespace GestorEquipos.Models.ViewModels.Peripheral
         public string Model { get; set; } = string.Empty;
         public string? Serial { get; set; }
         public string Estado { get; set; } = string.Empty;
+        public bool TieneFoto { get; set; }
+        public bool TieneFotoNovedad { get; set; }
 
         public int? DesktopId { get; set; }
         public string DesktopName { get; set; } = string.Empty;
@@ -23,8 +25,12 @@ namespace GestorEquipos.Models.ViewModels.Peripheral
 
     public class PeripheralAssignmentHistoryItem
     {
+        public int Id { get; set; }
         public string UserName { get; set; } = string.Empty;
         public DateOnly DateAsignation { get; set; }
+        public bool TieneFoto { get; set; }
+        public bool TieneFotoNovedad { get; set; }
+        public string? NovedadDescripcion { get; set; }
     }
 
     public class PeripheralMaintenanceHistoryItem

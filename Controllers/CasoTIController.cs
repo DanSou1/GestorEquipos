@@ -48,6 +48,7 @@ namespace Gestor_Equipos.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [RequestSizeLimit(10_000_000)]
         public async Task<IActionResult> Create(CasoTICreateViewModel vm)
         {
             if (!ModelState.IsValid)
@@ -62,6 +63,19 @@ namespace Gestor_Equipos.Controllers
                     vm, GetCurrentUserSystemId(), GetCurrentUsersId(), GetCurrentRole(),
                     caseId => Url.Action("Details", "CasoTI", new { id = caseId }, Request.Scheme)!,
                     HttpContext.RequestAborted);
+
+                var requiereAgendarCita = await _dbContext.TiposCaso
+                    .Where(t => t.Id == vm.TipoCasoId)
+                    .Select(t => t.RequiereAgendarCita)
+                    .SingleOrDefaultAsync(HttpContext.RequestAborted);
+
+                if (requiereAgendarCita)
+                {
+                    // Flag de una sola vez: TempData se consume automáticamente al leerse en
+                    // Details, así que recargar (F5) ya no vuelve a mostrar el modal.
+                    TempData["MostrarModalAgendarCita"] = true;
+                }
+
                 return RedirectToAction(nameof(Details), new { id });
             }
             catch (InvalidOperationException ex)
@@ -75,6 +89,8 @@ namespace Gestor_Equipos.Controllers
         public async Task<IActionResult> Details(int id)
         {
             ViewBag.Error = TempData["Error"];
+            ViewBag.Success = TempData["Success"];
+            ViewBag.MostrarModalAgendarCita = TempData["MostrarModalAgendarCita"];
             var vm = await _casoTIService.GetDetailAsync(id, GetCurrentUserSystemId(), GetCurrentUsersId(), GetCurrentRole(), HttpContext.RequestAborted);
             if (vm is null)
             {
@@ -82,6 +98,19 @@ namespace Gestor_Equipos.Controllers
             }
 
             return View(vm);
+        }
+
+        // Nunca se sirve vía UseStaticFiles (el archivo vive fuera de wwwroot) — esta acción
+        // revalida el mismo scoping de autorización que GetDetailAsync antes de devolver bytes.
+        public async Task<IActionResult> Foto(int id)
+        {
+            var result = await _casoTIService.GetFotoAsync(id, GetCurrentUserSystemId(), GetCurrentUsersId(), GetCurrentRole(), HttpContext.RequestAborted);
+            if (result is null)
+            {
+                return NotFound();
+            }
+
+            return File(result.Value.Content, result.Value.ContentType);
         }
 
         [Authorize(Roles = AuthBootstrapper.AdminOrTecnicoRoles)]

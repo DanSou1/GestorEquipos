@@ -26,6 +26,7 @@
         <thead>
             <tr>
                 <th>Nombre</th>
+                <th>Agendar cita</th>
                 <th></th>
             </tr>
         </thead>
@@ -34,6 +35,7 @@
             {
                 <tr>
                     <td>@t.Nombre</td>
+                    <td>@(t.RequiereAgendarCita ? "Sí" : "No")</td>
                     <td>
                         @if (User.IsInRole("Administrador"))
                         {

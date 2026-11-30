@@ -11,7 +11,7 @@
 
     bool equiposGroupExpanded = IsActive("Desktop", "DesktopType", "MaintenanceType", "MaintenanceCampaign");
     bool perifericosGroupExpanded = IsActive("Peripheral", "PeripheralType");
-    bool casosTIGroupExpanded = IsActive("CasoTI", "TipoCaso", "CasoTIRating");
+    bool casosTIGroupExpanded = IsActive("CasoTI", "TipoCaso", "CasoTIRating", "CitaTI");
     bool usuariosGroupExpanded = IsActive("UserAdmin", "Remote", "Location", "Cargo");
     bool isAdminOrTecnico = User.IsInRole("Administrador") || User.IsInRole("Técnico en Sistemas");
     bool isColaborador = User.IsInRole("Colaborador");
@@ -134,6 +134,9 @@
                             <li>
                                 <a class="app-sidebar__submenu-link @(IsActiveAction("CasoTI", "Calificaciones") ? "active" : "")" asp-area="" asp-controller="CasoTI" asp-action="Calificaciones">Calificaciones</a>
                             </li>
+                            <li>
+                                <a class="app-sidebar__submenu-link @(IsActiveAction("CitaTI", "Agenda") ? "active" : "")" asp-area="" asp-controller="CitaTI" asp-action="Agenda">Agenda de citas</a>
+                            </li>
                             @if (User.IsInRole("Administrador"))
                             {
                                 <li>
@@ -176,6 +179,15 @@
                         <a class="app-sidebar__nav-link @(IsActive("SalasJuntas") ? "active" : "")" asp-area="" asp-controller="SalasJuntas" asp-action="Index" title="Salas de Juntas">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
                             <span class="app-sidebar__nav-label">Salas de Juntas</span>
+                        </a>
+                    </li>
+                }
+                @if (isColaborador || User.IsInRole("Auditor"))
+                {
+                    <li>
+                        <a class="app-sidebar__nav-link @(IsActive("SalaVirtual") ? "active" : "")" asp-area="" asp-controller="SalaVirtual" asp-action="Index" title="Sala Virtual">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="M16 10l6-3v10l-6-3" /></svg>
+                            <span class="app-sidebar__nav-label">Sala Virtual</span>
                         </a>
                     </li>
                 }

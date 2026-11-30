@@ -1,0 +1,52 @@
+@model List<GestorEquipos.Models.ViewModels.CitaTI.CitaTIAgendaItemViewModel>
+@{
+    ViewData["Title"] = "Agenda de citas";
+    string? error = ViewBag.Error;
+}
+
+<div class="section-header">
+    <h1>Agenda de citas</h1>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+<div class="app-card">
+    <table class="app-table">
+        <thead>
+            <tr>
+                <th>Fecha y hora</th>
+                <th>Caso</th>
+                <th>Persona</th>
+                <th>Tipo</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var cita in Model)
+            {
+                <tr>
+                    <td>@cita.FechaHora.ToString("dd/MM/yyyy HH:mm")</td>
+                    <td><a asp-controller="CasoTI" asp-action="Details" asp-route-id="@cita.CasoId">#@cita.CasoId - @cita.Asunto</a></td>
+                    <td>@cita.PersonaNombre</td>
+                    <td>@cita.TipoCasoNombre</td>
+                    <td>
+                        <form asp-controller="CitaTI" asp-action="Cancelar" method="post" class="d-inline" onsubmit="return confirm('¿Cancelar esta cita?');">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="citaId" value="@cita.Id" />
+                            <input type="hidden" name="casoId" value="@cita.CasoId" />
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Cancelar</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (!Model.Any())
+    {
+        <p class="text-muted p-3 mb-0">No hay citas programadas.</p>
+    }
+</div>

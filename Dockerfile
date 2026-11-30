@@ -24,6 +24,11 @@ RUN apt-get update \
 
 COPY --from=build --chown=appuser:appuser /app/publish .
 
+# Pre-crear y dar permisos a la carpeta de fotos de equipos/periféricos/casos TI (montada
+# como volumen en docker-compose.yml) para no repetir el mismo bug de permisos que tuvo
+# dataprotection_keys (quedó con dueño root por no pre-crearse/chown-earse aquí — ver DEPLOYMENT.md).
+RUN mkdir -p /app/App_Data/fotos && chown -R appuser:appuser /app/App_Data
+
 # OPS-04: run as a non-root user rather than the image's default root. The Data Protection
 # key ring (cookies/antiforgery) now persists under this user's home directory — the
 # dataprotection_keys volume mount in docker-compose.yml must match (see there).

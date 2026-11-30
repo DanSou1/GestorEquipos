@@ -5,7 +5,7 @@
 
 <h1>Nuevo periférico</h1>
 
-<form asp-controller="Peripheral" asp-action="Create" method="post">
+<form asp-controller="Peripheral" asp-action="Create" method="post" enctype="multipart/form-data">
     @Html.AntiForgeryToken()
     <input type="hidden" asp-for="DesktopId" />
     <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
@@ -30,6 +30,21 @@
     <div class="mb-3">
         <label asp-for="Serial" class="form-label">Serial (opcional, a veces ilegible por desgaste)</label>
         <input asp-for="Serial" class="form-control" />
+    </div>
+    <div class="mb-3">
+        <label asp-for="Foto" class="form-label">Foto (opcional)</label>
+        <input asp-for="Foto" type="file" accept="image/*" class="form-control" />
+        <span asp-validation-for="Foto" class="text-danger"></span>
+    </div>
+    <div class="mb-3">
+        <label asp-for="FotoNovedad" class="form-label">Foto de novedad (opcional)</label>
+        <input asp-for="FotoNovedad" type="file" accept="image/*" class="form-control" />
+        <span asp-validation-for="FotoNovedad" class="text-danger"></span>
+    </div>
+    <div class="mb-3">
+        <label asp-for="NovedadDescripcion" class="form-label">Descripción de la novedad (opcional)</label>
+        <textarea asp-for="NovedadDescripcion" class="form-control" rows="2"></textarea>
+        <span asp-validation-for="NovedadDescripcion" class="text-danger"></span>
     </div>
 
     <button type="submit" class="btn btn-primary">Guardar</button>

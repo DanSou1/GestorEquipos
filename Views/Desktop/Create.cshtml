@@ -5,7 +5,7 @@
 
 <h1>Nuevo equipo</h1>
 
-<form asp-controller="Desktop" asp-action="Create" method="post">
+<form asp-controller="Desktop" asp-action="Create" method="post" enctype="multipart/form-data">
     @Html.AntiForgeryToken()
     <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
 
@@ -132,6 +132,24 @@
                 </div>
                 <span asp-validation-for="NewRemotePassword" class="text-danger"></span>
             </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mt-3">
+        <div class="col-md-6">
+            <label asp-for="Foto" class="form-label">Foto (opcional)</label>
+            <input asp-for="Foto" type="file" accept="image/*" class="form-control" />
+            <span asp-validation-for="Foto" class="text-danger"></span>
+        </div>
+        <div class="col-md-6">
+            <label asp-for="FotoNovedad" class="form-label">Foto de novedad (opcional)</label>
+            <input asp-for="FotoNovedad" type="file" accept="image/*" class="form-control" />
+            <span asp-validation-for="FotoNovedad" class="text-danger"></span>
+        </div>
+        <div class="col-md-12">
+            <label asp-for="NovedadDescripcion" class="form-label">Descripción de la novedad (opcional)</label>
+            <textarea asp-for="NovedadDescripcion" class="form-control" rows="2"></textarea>
+            <span asp-validation-for="NovedadDescripcion" class="text-danger"></span>
         </div>
     </div>
 

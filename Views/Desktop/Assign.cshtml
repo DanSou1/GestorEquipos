@@ -14,7 +14,7 @@
     </div>
 }
 
-<form asp-controller="Desktop" asp-action="Assign" method="post" id="assignForm">
+<form asp-controller="Desktop" asp-action="Assign" method="post" id="assignForm" enctype="multipart/form-data">
     @Html.AntiForgeryToken()
     <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
     <input type="hidden" name="desktopId" value="@Model.DesktopId" />
@@ -23,6 +23,20 @@
         <select name="userId" id="userSelect" class="form-select" asp-items="Model.Users" required>
             <option value="">-- Selecciona --</option>
         </select>
+    </div>
+    <div class="row g-3 mb-3">
+        <div class="col-md-6">
+            <label class="form-label">Foto de entrega (opcional)</label>
+            <input type="file" name="foto" accept="image/*" class="form-control" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Foto de novedad (opcional)</label>
+            <input type="file" name="fotoNovedad" accept="image/*" class="form-control" />
+        </div>
+        <div class="col-md-12">
+            <label class="form-label">Descripción de la novedad (opcional)</label>
+            <textarea name="novedadDescripcion" class="form-control" rows="2" maxlength="300"></textarea>
+        </div>
     </div>
     <button type="submit" class="btn btn-primary" id="assignSubmitBtn">Asignar</button>
     <a asp-controller="Desktop" asp-action="Details" asp-route-id="@Model.DesktopId" class="btn btn-link">Cancelar</a>

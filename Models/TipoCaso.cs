@@ -11,6 +11,9 @@ namespace GestorEquipos.Models
         [MaxLength(100)]
         public string Nombre { get; set; } = string.Empty;
 
+        [Required]
+        public bool RequiereAgendarCita { get; set; } = false;
+
         public ICollection<CasoTI> Casos { get; set; } = new List<CasoTI>();
     }
 }

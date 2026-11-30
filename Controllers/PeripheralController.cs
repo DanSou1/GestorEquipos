@@ -4,6 +4,7 @@ using Gestor_Equipos.Services;
 using Gestor_Equipos.Services.Auth;
 using GestorEquipos.Models.ViewModels.Peripheral;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
@@ -96,6 +97,7 @@ namespace Gestor_Equipos.Controllers
         [Authorize(Roles = AuthBootstrapper.AdminOrTecnicoRoles)]
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [RequestSizeLimit(20_000_000)]
         public async Task<IActionResult> Create(PeripheralCreateViewModel vm)
         {
             if (!ModelState.IsValid)
@@ -106,7 +108,7 @@ namespace Gestor_Equipos.Controllers
 
             try
             {
-                await _peripheralService.AddAsync(vm);
+                await _peripheralService.AddAsync(vm, HttpContext.RequestAborted);
             }
             catch (InvalidOperationException ex)
             {
@@ -207,11 +209,12 @@ namespace Gestor_Equipos.Controllers
         [Authorize(Roles = AuthBootstrapper.AdminOrTecnicoRoles)]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Reassign(int peripheralId, int userId)
+        [RequestSizeLimit(20_000_000)]
+        public async Task<IActionResult> Reassign(int peripheralId, int userId, IFormFile? foto, IFormFile? fotoNovedad, string? novedadDescripcion)
         {
             try
             {
-                await _peripheralAssignmentService.AssignAsync(peripheralId, userId);
+                await _peripheralAssignmentService.AssignAsync(peripheralId, userId, foto, fotoNovedad, novedadDescripcion, HttpContext.RequestAborted);
             }
             catch (InvalidOperationException ex)
             {
@@ -226,10 +229,35 @@ namespace Gestor_Equipos.Controllers
         [Authorize(Roles = AuthBootstrapper.AdminOrTecnicoRoles)]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> RetireToRaes(int id)
+        [RequestSizeLimit(20_000_000)]
+        public async Task<IActionResult> RetireToRaes(int id, IFormFile? foto, IFormFile? fotoNovedad, string? novedadDescripcion)
         {
-            await _peripheralService.RetireToRaesAsync(id);
+            await _peripheralService.RetireToRaesAsync(id, foto, fotoNovedad, novedadDescripcion, HttpContext.RequestAborted);
             return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // Nunca se sirve vía UseStaticFiles (el archivo vive fuera de wwwroot) — igual criterio
+        // que DesktopController.Foto/AsignacionFoto.
+        public async Task<IActionResult> Foto(int id, bool novedad = false)
+        {
+            var result = await _peripheralService.GetFotoAsync(id, novedad, HttpContext.RequestAborted);
+            if (result is null)
+            {
+                return NotFound();
+            }
+
+            return File(result.Value.Content, result.Value.ContentType);
+        }
+
+        public async Task<IActionResult> AssignmentFoto(int assignmentId, bool novedad = false)
+        {
+            var result = await _peripheralAssignmentService.GetFotoAsync(assignmentId, novedad, HttpContext.RequestAborted);
+            if (result is null)
+            {
+                return NotFound();
+            }
+
+            return File(result.Value.Content, result.Value.ContentType);
         }
 
         private async Task PopulateTypesAsync()

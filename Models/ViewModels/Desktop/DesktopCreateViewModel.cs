@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using GestorEquipos.Models;
 using GestorEquipos.Models.ViewModels;
+using Microsoft.AspNetCore.Http;
 
 namespace GestorEquipos.Models.ViewModels.Desktop
 {
@@ -58,6 +59,16 @@ namespace GestorEquipos.Models.ViewModels.Desktop
 
         [MaxLength(200)]
         public string? NewRemoteAppDescription { get; set; }
+
+        [Display(Name = "Foto (opcional)")]
+        public IFormFile? Foto { get; set; }
+
+        [Display(Name = "Foto de novedad (opcional)")]
+        public IFormFile? FotoNovedad { get; set; }
+
+        [MaxLength(300)]
+        [Display(Name = "Descripción de la novedad (opcional)")]
+        public string? NovedadDescripcion { get; set; }
 
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {

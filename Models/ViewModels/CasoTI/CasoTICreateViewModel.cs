@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Http;
 
 namespace GestorEquipos.Models.ViewModels.CasoTI
 {
@@ -7,6 +8,9 @@ namespace GestorEquipos.Models.ViewModels.CasoTI
         [Required(ErrorMessage = "El asunto es obligatorio.")]
         [MaxLength(150)]
         public string Asunto { get; set; } = string.Empty;
+
+        [Display(Name = "Foto (opcional)")]
+        public IFormFile? Foto { get; set; }
 
         // Ignorado para un Colaborador: el servicio fuerza PersonaUserId al propio actor
         // (nunca confiar en lo que mande el cliente). Requerido cuando crea Admin/Técnico.

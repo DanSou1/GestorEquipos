@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Http;
 
 namespace GestorEquipos.Models.ViewModels.Peripheral
 {
@@ -20,5 +21,15 @@ namespace GestorEquipos.Models.ViewModels.Peripheral
 
         [MaxLength(100)]
         public string? Serial { get; set; }
+
+        [Display(Name = "Foto (opcional)")]
+        public IFormFile? Foto { get; set; }
+
+        [Display(Name = "Foto de novedad (opcional)")]
+        public IFormFile? FotoNovedad { get; set; }
+
+        [MaxLength(300)]
+        [Display(Name = "Descripción de la novedad (opcional)")]
+        public string? NovedadDescripcion { get; set; }
     }
 }

@@ -1,0 +1,42 @@
+@model GestorEquipos.Models.ViewModels.CitaTI.CitaTIAgendarViewModel
+@{
+    ViewData["Title"] = "Agendar cita de soporte TI";
+}
+
+<div class="section-header">
+    <h1>Agendar cita de soporte TI</h1>
+</div>
+
+<div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+@if (!Model.Dias.Any())
+{
+    <p class="text-muted">No hay horarios disponibles en los próximos días.</p>
+}
+else
+{
+    <form asp-controller="CitaTI" asp-action="Agendar" method="post">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="casoId" value="@Model.CasoId" />
+
+        @foreach (var dia in Model.Dias)
+        {
+            <div class="app-card p-3 mb-3">
+                <h2 class="h6">@dia.Dia.ToString("dddd dd/MM/yyyy")</h2>
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var slot in dia.Slots)
+                    {
+                        var slotValue = slot.FechaHora.ToString("yyyy-MM-ddTHH:mm:ss");
+                        <label class="btn btn-outline-primary @(slot.Disponible ? "" : "disabled")">
+                            <input type="radio" name="fechaHora" value="@slotValue" class="d-none" required disabled="@(!slot.Disponible)" />
+                            @slot.FechaHora.ToString("HH:mm")
+                        </label>
+                    }
+                </div>
+            </div>
+        }
+
+        <button type="submit" class="btn btn-primary">Confirmar</button>
+        <a asp-controller="CasoTI" asp-action="Details" asp-route-id="@Model.CasoId" class="btn btn-link">Cancelar</a>
+    </form>
+}

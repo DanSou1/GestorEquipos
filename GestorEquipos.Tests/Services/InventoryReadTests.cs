@@ -30,11 +30,11 @@ public class InventoryReadTests
             new PeripheralAssignment { Id = 3, PeripheralId = peripheral.Id, UserId = older.Id, DateAsignation = date.AddDays(-1) });
         await db.SaveChangesAsync();
 
-        var desktops = await new DesktopService(db, new AsignationService(db)).GetAllAsync();
+        var desktops = await new DesktopService(db, new AsignationService(db, new FakeFileStorageService()), new FakeFileStorageService()).GetAllAsync();
         Assert.Equal("Disponible", desktops.Single(d => d.Id == desktop.Id).UserName);
         Assert.Equal("Sin asignar", desktops.Single(d => d.Id == unassigned.Id).UserName);
         var service = new PeripheralService(db, new PasswordHasher<UserSystem>(),
-            new PeripheralAssignmentService(db), new PeripheralMaintenanceService(db));
+            new PeripheralAssignmentService(db, new FakeFileStorageService()), new PeripheralMaintenanceService(db), new FakeFileStorageService());
         var peripherals = await service.GetInventoryAsync();
         Assert.Equal("Disponible", peripherals.Single(p => p.Id == peripheral.Id).CurrentHolderName);
         Assert.Equal("Disponible", peripherals.Single(p => p.Id == peripheral.Id).Estado);
@@ -54,9 +54,9 @@ public class InventoryReadTests
     public async Task EmptyInventoriesReturnEmptyLists()
     {
         using var db = TestHelpers.CreateDbContext();
-        Assert.Empty(await new DesktopService(db, new AsignationService(db)).GetAllAsync());
+        Assert.Empty(await new DesktopService(db, new AsignationService(db, new FakeFileStorageService()), new FakeFileStorageService()).GetAllAsync());
         Assert.Empty(await new PeripheralService(db, new PasswordHasher<UserSystem>(),
-            new PeripheralAssignmentService(db), new PeripheralMaintenanceService(db)).GetInventoryAsync());
+            new PeripheralAssignmentService(db, new FakeFileStorageService()), new PeripheralMaintenanceService(db), new FakeFileStorageService()).GetInventoryAsync());
     }
 
     [Fact]
@@ -66,6 +66,6 @@ public class InventoryReadTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new DesktopService(db, new AsignationService(db)).GetAllAsync(cancellation.Token));
+            new DesktopService(db, new AsignationService(db, new FakeFileStorageService()), new FakeFileStorageService()).GetAllAsync(cancellation.Token));
     }
 }

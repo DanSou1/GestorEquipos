@@ -36,7 +36,7 @@ namespace Gestor_Equipos.Services.Implementations
                 throw new InvalidOperationException("Ya existe un tipo de caso con ese nombre.");
             }
 
-            var tipoCaso = new TipoCaso { Nombre = trimmedNombre };
+            var tipoCaso = new TipoCaso { Nombre = trimmedNombre, RequiereAgendarCita = vm.RequiereAgendarCita };
             _dbContext.TiposCaso.Add(tipoCaso);
             await _dbContext.SaveChangesAsync();
             return tipoCaso.Id;
@@ -55,6 +55,7 @@ namespace Gestor_Equipos.Services.Implementations
             }
 
             tipoCaso.Nombre = trimmedNombre;
+            tipoCaso.RequiereAgendarCita = vm.RequiereAgendarCita;
             await _dbContext.SaveChangesAsync();
         }
 

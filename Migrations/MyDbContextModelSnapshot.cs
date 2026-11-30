@@ -54,6 +54,26 @@ namespace GestorEquipos.Migrations
                     b.Property<int>("DesktopId")
                         .HasColumnType("int");
 
+                    b.Property<string>("FotoContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoNovedadContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoNovedadFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("NovedadDescripcion")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<int>("UserId")
                         .HasColumnType("int");
 
@@ -169,6 +189,14 @@ namespace GestorEquipos.Migrations
                     b.Property<DateOnly>("Fecha")
                         .HasColumnType("date");
 
+                    b.Property<string>("FotoContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("Notas")
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
@@ -213,6 +241,45 @@ namespace GestorEquipos.Migrations
                     b.ToTable("CasoTI", (string)null);
                 });
 
+            modelBuilder.Entity("GestorEquipos.Models.CitaTI", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CasoTIId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("CreatedByUserSystemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Estado")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("FechaHora")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CasoTIId");
+
+                    b.HasIndex("CreatedByUserSystemId");
+
+                    b.HasIndex("FechaHora")
+                        .IsUnique()
+                        .HasFilter("[Estado] = 0");
+
+                    b.ToTable("CitaTI", (string)null);
+                });
+
             modelBuilder.Entity("GestorEquipos.Models.Desktop", b =>
                 {
                     b.Property<int>("Id")
@@ -234,10 +301,30 @@ namespace GestorEquipos.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
 
+                    b.Property<string>("FotoContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoNovedadContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoNovedadFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("NameDesktop")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("NovedadDescripcion")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<int>("OSVersionId")
                         .HasColumnType("int");
@@ -580,10 +667,30 @@ namespace GestorEquipos.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
 
+                    b.Property<string>("FotoContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoNovedadContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoNovedadFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("Model")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("NovedadDescripcion")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<int>("PeripheralTypeId")
                         .HasColumnType("int");
@@ -611,6 +718,26 @@ namespace GestorEquipos.Migrations
 
                     b.Property<DateOnly>("DateAsignation")
                         .HasColumnType("date");
+
+                    b.Property<string>("FotoContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoNovedadContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FotoNovedadFileName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("NovedadDescripcion")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<int>("PeripheralId")
                         .HasColumnType("int");
@@ -783,6 +910,61 @@ namespace GestorEquipos.Migrations
                     b.ToTable("Rol", (string)null);
                 });
 
+            modelBuilder.Entity("GestorEquipos.Models.SalaVirtualReserva", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Asunto")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("CreatedByUsersId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Estado")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("FechaHoraInicio")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("Grabar")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ZoomAccountEmail")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ZoomJoinUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<long>("ZoomMeetingId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ZoomPasscode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUsersId");
+
+                    b.ToTable("SalaVirtualReserva", (string)null);
+                });
+
             modelBuilder.Entity("GestorEquipos.Models.SpecChangeLog", b =>
                 {
                     b.Property<int>("Id")
@@ -834,6 +1016,11 @@ namespace GestorEquipos.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("RequiereAgendarCita")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.HasKey("Id");
 
@@ -1034,6 +1221,25 @@ namespace GestorEquipos.Migrations
                     b.Navigation("TipoCaso");
                 });
 
+            modelBuilder.Entity("GestorEquipos.Models.CitaTI", b =>
+                {
+                    b.HasOne("GestorEquipos.Models.CasoTI", "CasoTI")
+                        .WithMany()
+                        .HasForeignKey("CasoTIId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GestorEquipos.Models.UserSystem", "CreatedByUserSystem")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserSystemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CasoTI");
+
+                    b.Navigation("CreatedByUserSystem");
+                });
+
             modelBuilder.Entity("GestorEquipos.Models.Desktop", b =>
                 {
                     b.HasOne("GestorEquipos.Models.DesktopType", "DesktopType")
@@ -1198,6 +1404,17 @@ namespace GestorEquipos.Migrations
                     b.Navigation("MaintenanceType");
 
                     b.Navigation("Peripheral");
+                });
+
+            modelBuilder.Entity("GestorEquipos.Models.SalaVirtualReserva", b =>
+                {
+                    b.HasOne("GestorEquipos.Models.Users", "CreatedByUsers")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUsersId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByUsers");
                 });
 
             modelBuilder.Entity("GestorEquipos.Models.SpecChangeLog", b =>

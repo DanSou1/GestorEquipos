@@ -2,6 +2,7 @@ using Gestor_Equipos.Data;
 using Gestor_Equipos.Services.Auth;
 using GestorEquipos.Models;
 using GestorEquipos.Models.ViewModels.Peripheral;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,17 +14,22 @@ namespace Gestor_Equipos.Services.Implementations
         private readonly IPasswordHasher<UserSystem> _passwordHasher;
         private readonly IPeripheralAssignmentService _peripheralAssignmentService;
         private readonly IPeripheralMaintenanceService _peripheralMaintenanceService;
+        private readonly IFileStorageService _fileStorageService;
 
-        public PeripheralService(MyDbContext dbContext, IPasswordHasher<UserSystem> passwordHasher, IPeripheralAssignmentService peripheralAssignmentService, IPeripheralMaintenanceService peripheralMaintenanceService)
+        public PeripheralService(
+            MyDbContext dbContext, IPasswordHasher<UserSystem> passwordHasher,
+            IPeripheralAssignmentService peripheralAssignmentService, IPeripheralMaintenanceService peripheralMaintenanceService,
+            IFileStorageService fileStorageService)
         {
             _dbContext = dbContext;
             _passwordHasher = passwordHasher;
             _peripheralAssignmentService = peripheralAssignmentService;
             _peripheralMaintenanceService = peripheralMaintenanceService;
+            _fileStorageService = fileStorageService;
         }
 
         // LOG-09: see the matching comment on DesktopService.CreateAsync.
-        public async Task<int> AddAsync(PeripheralCreateViewModel vm)
+        public async Task<int> AddAsync(PeripheralCreateViewModel vm, CancellationToken ct = default)
         {
             if (!await _dbContext.Desktops.AnyAsync(d => d.Id == vm.DesktopId))
             {
@@ -35,6 +41,8 @@ namespace Gestor_Equipos.Services.Implementations
                 throw new InvalidOperationException("El tipo de periférico seleccionado no existe.");
             }
 
+            var photos = await EntityPhotoUploadHelper.ProcessAsync(_fileStorageService, vm.Foto, vm.FotoNovedad, vm.NovedadDescripcion, ct);
+
             var peripheral = new Peripheral
             {
                 DesktopId = vm.DesktopId,
@@ -42,24 +50,31 @@ namespace Gestor_Equipos.Services.Implementations
                 Brand = vm.Brand,
                 Model = vm.Model,
                 Serial = vm.Serial,
-                Estado = true
+                Estado = true,
+                FotoFileName = photos.FotoFileName,
+                FotoContentType = photos.FotoContentType,
+                FotoNovedadFileName = photos.FotoNovedadFileName,
+                FotoNovedadContentType = photos.FotoNovedadContentType,
+                NovedadDescripcion = photos.NovedadDescripcion
             };
 
             _dbContext.Peripherals.Add(peripheral);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(ct);
 
             // A newly registered peripheral inherits its parent Desktop's current active
             // holder (if any) — otherwise it starts out "Disponible" (no assignment row).
+            // Esta auto-asignación silenciosa nunca recibe fotos (son del periférico, no de
+            // esta entrega automática).
             var currentDesktopHolder = await _dbContext.Asignations
                 .Where(a => a.DesktopId == vm.DesktopId)
                 .Include(a => a.User)
                 .OrderByDescending(a => a.DateAsignation)
                 .ThenByDescending(a => a.Id)
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
 
             if (currentDesktopHolder is not null && currentDesktopHolder.User.Activo)
             {
-                await _peripheralAssignmentService.AssignAsync(peripheral.Id, currentDesktopHolder.UserId);
+                await _peripheralAssignmentService.AssignAsync(peripheral.Id, currentDesktopHolder.UserId, ct: ct);
             }
 
             return peripheral.Id;
@@ -100,6 +115,8 @@ namespace Gestor_Equipos.Services.Implementations
                     : (peripheral.Desktop is null || !peripheral.Desktop.Estado || currentAssignment is null || !currentAssignment.User.Activo)
                         ? "Disponible"
                         : "Activo",
+                TieneFoto = peripheral.FotoFileName is not null,
+                TieneFotoNovedad = peripheral.FotoNovedadFileName is not null,
                 DesktopId = peripheral.DesktopId,
                 DesktopName = peripheral.Desktop?.NameDesktop ?? "Sin equipo asignado",
                 CurrentUserName = currentAssignment is null
@@ -113,8 +130,12 @@ namespace Gestor_Equipos.Services.Implementations
                 AssignmentHistory = assignmentHistory
                     .Select(a => new PeripheralAssignmentHistoryItem
                     {
+                        Id = a.Id,
                         UserName = $"{a.User.Name} {a.User.LastName}",
-                        DateAsignation = a.DateAsignation
+                        DateAsignation = a.DateAsignation,
+                        TieneFoto = a.FotoFileName is not null,
+                        TieneFotoNovedad = a.FotoNovedadFileName is not null,
+                        NovedadDescripcion = a.NovedadDescripcion
                     })
                     .ToList(),
                 Maintenances = maintenances
@@ -202,9 +223,12 @@ namespace Gestor_Equipos.Services.Implementations
 
         // LOG-02: see the matching comment on DesktopService.DeactivateAsync — same bug,
         // same fix (resolve RAES user first, flip Estado + reassign in one transaction).
-        public async Task RetireToRaesAsync(int id)
+        public async Task RetireToRaesAsync(
+            int id,
+            IFormFile? foto = null, IFormFile? fotoNovedad = null, string? novedadDescripcion = null,
+            CancellationToken ct = default)
         {
-            var peripheral = await _dbContext.Peripherals.SingleOrDefaultAsync(p => p.Id == id)
+            var peripheral = await _dbContext.Peripherals.SingleOrDefaultAsync(p => p.Id == id, ct)
                 ?? throw new InvalidOperationException("Periférico no encontrado.");
 
             if (!peripheral.Estado)
@@ -212,17 +236,17 @@ namespace Gestor_Equipos.Services.Implementations
                 return;
             }
 
-            var raesUser = await _dbContext.Users.SingleOrDefaultAsync(u => u.Email == AuthBootstrapper.RaesUserEmail)
+            var raesUser = await _dbContext.Users.SingleOrDefaultAsync(u => u.Email == AuthBootstrapper.RaesUserEmail, ct)
                 ?? throw new InvalidOperationException("No se encontró el usuario reservado RAES; no se puede dar de baja el periférico.");
 
             var strategy = _dbContext.Database.CreateExecutionStrategy();
             await strategy.ExecuteAsync(async () =>
             {
-                await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+                await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
                 peripheral.Estado = false;
-                await _dbContext.SaveChangesAsync();
-                await _peripheralAssignmentService.AssignAsync(id, raesUser.Id);
-                await transaction.CommitAsync();
+                await _dbContext.SaveChangesAsync(ct);
+                await _peripheralAssignmentService.AssignAsync(id, raesUser.Id, foto, fotoNovedad, novedadDescripcion, ct);
+                await transaction.CommitAsync(ct);
             });
         }
 
@@ -282,6 +306,26 @@ namespace Gestor_Equipos.Services.Implementations
                     };
                 })
                 .ToList();
+        }
+
+        public async Task<(byte[] Content, string ContentType)?> GetFotoAsync(int peripheralId, bool novedad = false, CancellationToken ct = default)
+        {
+            var peripheral = await _dbContext.Peripherals.SingleOrDefaultAsync(p => p.Id == peripheralId, ct);
+
+            var fileName = novedad ? peripheral?.FotoNovedadFileName : peripheral?.FotoFileName;
+            var contentType = novedad ? peripheral?.FotoNovedadContentType : peripheral?.FotoContentType;
+            if (fileName is null || contentType is null)
+            {
+                return null;
+            }
+
+            var bytes = await _fileStorageService.ReadAsync(fileName, ct);
+            if (bytes is null)
+            {
+                return null;
+            }
+
+            return (bytes, contentType);
         }
 
         // PERF-01: derive from GetInventoryAsync() instead of re-querying — see its comment.

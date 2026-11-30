@@ -12,6 +12,9 @@ namespace Gestor_Equipos.Services
 
         Task ResolveAsync(int casoId, string notasFinal, int actingUserSystemId, string actingUserRole, Func<Guid, string> buildRatingUrl, CancellationToken ct = default);
         Task DeleteAsync(int casoId, int actingUsersId, CancellationToken ct = default);
+
+        Task<(byte[] Content, string ContentType)?> GetFotoAsync(
+            int casoId, int actingUserSystemId, int actingUsersId, string actingUserRole, CancellationToken ct = default);
         Task<CasoTIRatingPromptViewModel?> GetRatingPromptAsync(Guid token, CancellationToken ct = default);
         Task<CasoTIRatingSubmitResult> SubmitRatingAsync(Guid token, int rating, string? comment, CancellationToken ct = default);
 

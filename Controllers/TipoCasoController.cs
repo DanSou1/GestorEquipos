@@ -62,7 +62,7 @@ namespace Gestor_Equipos.Controllers
                 return NotFound();
             }
 
-            return View(new TipoCasoEditViewModel { Id = tipo.Id, Nombre = tipo.Nombre });
+            return View(new TipoCasoEditViewModel { Id = tipo.Id, Nombre = tipo.Nombre, RequiereAgendarCita = tipo.RequiereAgendarCita });
         }
 
         [Authorize(Roles = AuthBootstrapper.AdministradorRoleName)]

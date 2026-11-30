@@ -65,6 +65,14 @@ namespace GestorEquipos.Models
         [MaxLength(1000)]
         public string? RatingComment { get; set; }
 
+        // Solo el nombre de archivo generado y su content-type; los bytes viven en disco
+        // (IFileStorageService), nunca en la BD — ver CasoTIPhotoProcessor/LocalFileStorageService.
+        [MaxLength(100)]
+        public string? FotoFileName { get; set; }
+
+        [MaxLength(100)]
+        public string? FotoContentType { get; set; }
+
         // Navigation properties
         public UserSystem? Tecnico { get; set; }
         public Users Persona { get; set; } = null!;

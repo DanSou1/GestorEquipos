@@ -82,6 +82,56 @@ namespace GestorEquipos.Tests.Services
         }
 
         [Fact]
+        public async Task CreateAsync_SetsRequiereAgendarCitaTrue_WhenRequestedInViewModel()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var service = CreateService(db);
+
+            var id = await service.CreateAsync(new TipoCasoCreateViewModel { Nombre = "Visita técnica", RequiereAgendarCita = true });
+
+            var created = await service.GetByIdAsync(id);
+            Assert.True(created!.RequiereAgendarCita);
+        }
+
+        [Fact]
+        public async Task CreateAsync_DefaultsRequiereAgendarCitaFalse_WhenNotSetInViewModel()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var service = CreateService(db);
+
+            var id = await service.CreateAsync(new TipoCasoCreateViewModel { Nombre = "Reunión por Zoom" });
+
+            var created = await service.GetByIdAsync(id);
+            Assert.False(created!.RequiereAgendarCita);
+        }
+
+        [Fact]
+        public async Task UpdateAsync_TogglesRequiereAgendarCitaFromFalseToTrue()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var service = CreateService(db);
+            var id = await service.CreateAsync(new TipoCasoCreateViewModel { Nombre = "Cambio progresivo", RequiereAgendarCita = false });
+
+            await service.UpdateAsync(id, new TipoCasoEditViewModel { Id = id, Nombre = "Cambio progresivo", RequiereAgendarCita = true });
+
+            var updated = await service.GetByIdAsync(id);
+            Assert.True(updated!.RequiereAgendarCita);
+        }
+
+        [Fact]
+        public async Task UpdateAsync_TogglesRequiereAgendarCitaFromTrueToFalse()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var service = CreateService(db);
+            var id = await service.CreateAsync(new TipoCasoCreateViewModel { Nombre = "Cambio regresivo", RequiereAgendarCita = true });
+
+            await service.UpdateAsync(id, new TipoCasoEditViewModel { Id = id, Nombre = "Cambio regresivo", RequiereAgendarCita = false });
+
+            var updated = await service.GetByIdAsync(id);
+            Assert.False(updated!.RequiereAgendarCita);
+        }
+
+        [Fact]
         public async Task DeleteAsync_ThrowsWhenPasswordMissing()
         {
             using var db = TestHelpers.CreateDbContext();

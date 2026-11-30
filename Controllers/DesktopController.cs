@@ -5,6 +5,7 @@ using Gestor_Equipos.Services.Auth;
 using GestorEquipos.Models;
 using GestorEquipos.Models.ViewModels.Desktop;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
@@ -114,6 +115,7 @@ namespace Gestor_Equipos.Controllers
         [Authorize(Roles = AuthBootstrapper.AdminOrTecnicoRoles)]
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [RequestSizeLimit(20_000_000)]
         public async Task<IActionResult> Create(DesktopCreateViewModel vm)
         {
             if (!ModelState.IsValid)
@@ -125,7 +127,7 @@ namespace Gestor_Equipos.Controllers
             int id;
             try
             {
-                id = await _desktopService.CreateAsync(vm);
+                id = await _desktopService.CreateAsync(vm, HttpContext.RequestAborted);
             }
             catch (InvalidOperationException ex)
             {
@@ -210,9 +212,10 @@ namespace Gestor_Equipos.Controllers
         [Authorize(Roles = AuthBootstrapper.AdminOrTecnicoRoles)]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Deactivate(int id)
+        [RequestSizeLimit(20_000_000)]
+        public async Task<IActionResult> Deactivate(int id, IFormFile? foto, IFormFile? fotoNovedad, string? novedadDescripcion)
         {
-            await _desktopService.DeactivateAsync(id);
+            await _desktopService.DeactivateAsync(id, foto, fotoNovedad, novedadDescripcion, HttpContext.RequestAborted);
             return RedirectToAction(nameof(Details), new { id });
         }
 
@@ -239,11 +242,12 @@ namespace Gestor_Equipos.Controllers
         [Authorize(Roles = AuthBootstrapper.AdminOrTecnicoRoles)]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Assign(int desktopId, int userId)
+        [RequestSizeLimit(20_000_000)]
+        public async Task<IActionResult> Assign(int desktopId, int userId, IFormFile? foto, IFormFile? fotoNovedad, string? novedadDescripcion)
         {
             try
             {
-                await _asignationService.AssignAsync(desktopId, userId);
+                await _asignationService.AssignAsync(desktopId, userId, foto, fotoNovedad, novedadDescripcion, HttpContext.RequestAborted);
             }
             catch (InvalidOperationException ex)
             {
@@ -268,7 +272,7 @@ namespace Gestor_Equipos.Controllers
         {
             try
             {
-                await _asignationService.ReturnAsync(id);
+                await _asignationService.ReturnAsync(id, HttpContext.RequestAborted);
             }
             catch (InvalidOperationException ex)
             {
@@ -276,6 +280,31 @@ namespace Gestor_Equipos.Controllers
             }
 
             return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // Nunca se sirve vía UseStaticFiles (el archivo vive fuera de wwwroot) — igual criterio
+        // que CasoTIController.Foto. Cualquier rol de la clase ya puede ver Details de cualquier
+        // Desktop, así que no hay scoping adicional que aplicar aquí.
+        public async Task<IActionResult> Foto(int id, bool novedad = false)
+        {
+            var result = await _desktopService.GetFotoAsync(id, novedad, HttpContext.RequestAborted);
+            if (result is null)
+            {
+                return NotFound();
+            }
+
+            return File(result.Value.Content, result.Value.ContentType);
+        }
+
+        public async Task<IActionResult> AsignacionFoto(int asignacionId, bool novedad = false)
+        {
+            var result = await _asignationService.GetFotoAsync(asignacionId, novedad, HttpContext.RequestAborted);
+            if (result is null)
+            {
+                return NotFound();
+            }
+
+            return File(result.Value.Content, result.Value.ContentType);
         }
 
         private int GetCurrentUserSystemId()

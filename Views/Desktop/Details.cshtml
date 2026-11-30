@@ -64,17 +64,29 @@
                         <h5 class="modal-title" id="deactivateDesktopModalLabel">Enviar equipo a RAES</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                     </div>
-                    <div class="modal-body">
-                        <p>¿Enviar este equipo a RAES?</p>
-                        <p class="text-muted small">Esta acción no se puede deshacer.</p>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                        <form asp-controller="Desktop" asp-action="Deactivate" asp-route-id="@Model.Id" method="post" class="d-inline">
-                            @Html.AntiForgeryToken()
+                    <form asp-controller="Desktop" asp-action="Deactivate" asp-route-id="@Model.Id" method="post" enctype="multipart/form-data">
+                        @Html.AntiForgeryToken()
+                        <div class="modal-body">
+                            <p>¿Enviar este equipo a RAES?</p>
+                            <p class="text-muted small">Esta acción no se puede deshacer.</p>
+                            <div class="mb-2">
+                                <label class="form-label">Foto de baja (opcional)</label>
+                                <input type="file" name="foto" accept="image/*" class="form-control" />
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label">Foto de novedad (opcional)</label>
+                                <input type="file" name="fotoNovedad" accept="image/*" class="form-control" />
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label">Descripción de la novedad (opcional)</label>
+                                <textarea name="novedadDescripcion" class="form-control" rows="2" maxlength="300"></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
                             <button type="submit" class="btn btn-danger">Enviar a RAES</button>
-                        </form>
-                    </div>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>
@@ -140,6 +152,20 @@
                         <a class="ms-1" asp-controller="Remote" asp-action="Details" asp-route-id="@Model.RemoteAccess.Id">(ver en Accesos remotos)</a>
                     }
                 </li>
+                @if (Model.TieneFoto || Model.TieneFotoNovedad)
+                {
+                    <li class="list-group-item">
+                        <strong>Foto de registro:</strong>
+                        @if (Model.TieneFoto)
+                        {
+                            <a asp-controller="Desktop" asp-action="Foto" asp-route-id="@Model.Id" target="_blank" class="ms-1">Ver foto</a>
+                        }
+                        @if (Model.TieneFotoNovedad)
+                        {
+                            <a asp-controller="Desktop" asp-action="Foto" asp-route-id="@Model.Id" asp-route-novedad="true" target="_blank" class="ms-2">Ver foto de novedad</a>
+                        }
+                    </li>
+                }
             </ul>
         </div>
 
@@ -167,9 +193,28 @@
             <ul class="list-group list-group-flush">
                 @foreach (var a in Model.AsignationHistory)
                 {
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span>@a.UserName</span>
-                        <span class="text-muted">@a.DateAsignation.ToString("yyyy-MM-dd")</span>
+                    <li class="list-group-item">
+                        <div class="d-flex justify-content-between">
+                            <span>@a.UserName</span>
+                            <span class="text-muted">@a.DateAsignation.ToString("yyyy-MM-dd")</span>
+                        </div>
+                        @if (a.TieneFoto || a.TieneFotoNovedad)
+                        {
+                            <div class="small mt-1">
+                                @if (a.TieneFoto)
+                                {
+                                    <a asp-controller="Desktop" asp-action="AsignacionFoto" asp-route-asignacionId="@a.Id" target="_blank">Ver foto</a>
+                                }
+                                @if (a.TieneFotoNovedad)
+                                {
+                                    <a asp-controller="Desktop" asp-action="AsignacionFoto" asp-route-asignacionId="@a.Id" asp-route-novedad="true" class="ms-2">Ver foto de novedad</a>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(a.NovedadDescripcion))
+                                {
+                                    <div class="text-muted">@a.NovedadDescripcion</div>
+                                }
+                            </div>
+                        }
                     </li>
                 }
                 @if (!Model.AsignationHistory.Any())

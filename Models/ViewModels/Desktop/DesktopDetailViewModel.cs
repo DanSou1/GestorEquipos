@@ -13,6 +13,8 @@ namespace GestorEquipos.Models.ViewModels.Desktop
         public string RamSpecification { get; set; } = string.Empty;
         public RemoteAccessItem? RemoteAccess { get; set; }
         public bool Estado { get; set; }
+        public bool TieneFoto { get; set; }
+        public bool TieneFotoNovedad { get; set; }
 
         public string CurrentUserName { get; set; } = "Sin asignar";
         public DateOnly? CurrentSinceDate { get; set; }
@@ -39,8 +41,12 @@ namespace GestorEquipos.Models.ViewModels.Desktop
 
     public class AsignationHistoryItem
     {
+        public int Id { get; set; }
         public string UserName { get; set; } = string.Empty;
         public DateOnly DateAsignation { get; set; }
+        public bool TieneFoto { get; set; }
+        public bool TieneFotoNovedad { get; set; }
+        public string? NovedadDescripcion { get; set; }
     }
 
     public class PeripheralDetailItem

@@ -3,6 +3,8 @@
 @{
     ViewData["Title"] = "Caso TI";
     string? error = ViewBag.Error;
+    string? success = ViewBag.Success;
+    bool mostrarModalAgendarCita = ViewBag.MostrarModalAgendarCita is true;
 }
 
 <div class="section-header">
@@ -12,6 +14,11 @@
 @if (!string.IsNullOrWhiteSpace(error))
 {
     <div class="alert alert-danger">@error</div>
+}
+
+@if (!string.IsNullOrWhiteSpace(success))
+{
+    <div class="alert alert-success">@success</div>
 }
 
 <div class="app-card p-3">
@@ -55,6 +62,58 @@
     </dl>
 </div>
 
+@if (Model.TieneFoto)
+{
+    <div class="app-card p-3 mt-3">
+        <h2 class="h5">Foto adjunta</h2>
+        <img src="@Url.Action("Foto", "CasoTI", new { id = Model.Id })" class="img-fluid" style="max-height:400px;" alt="Foto del caso" />
+    </div>
+}
+
+@if (Model.RequiereAgendarCita)
+{
+    <div class="app-card p-3 mt-3">
+        <h2 class="h5">Cita de soporte TI</h2>
+        @if (Model.CitaActiva is not null)
+        {
+            <p>Agendada para el <strong>@Model.CitaActiva.FechaHora.ToString("dd/MM/yyyy HH:mm")</strong>.</p>
+            <a asp-controller="CitaTI" asp-action="Agendar" asp-route-casoId="@Model.Id" class="btn btn-outline-primary btn-sm">Reprogramar</a>
+            <form asp-controller="CitaTI" asp-action="Cancelar" method="post" class="d-inline">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="citaId" value="@Model.CitaActiva.Id" />
+                <input type="hidden" name="casoId" value="@Model.Id" />
+                <button type="submit" class="btn btn-outline-danger btn-sm">Cancelar</button>
+            </form>
+        }
+        else
+        {
+            <p>Aún no se ha agendado una cita para este caso.</p>
+            <a asp-controller="CitaTI" asp-action="Agendar" asp-route-casoId="@Model.Id" class="btn btn-primary btn-sm">Agendar cita</a>
+        }
+    </div>
+}
+
+@if (mostrarModalAgendarCita)
+{
+    <div class="modal fade" id="agendarCitaModal" tabindex="-1" aria-labelledby="agendarCitaModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="agendarCitaModalLabel">Agendar soporte</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <p>¿Deseas agendar una reunión con el técnico para soporte TI?</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Continuar sin agendar</button>
+                    <a asp-controller="CitaTI" asp-action="Agendar" asp-route-casoId="@Model.Id" class="btn btn-primary">Agendar</a>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @if (Model.CanResolve)
 {
     <div class="app-card p-3 mt-3">
@@ -79,3 +138,14 @@
 }
 
 <a asp-controller="CasoTI" asp-action="Index" class="btn btn-link mt-3">Volver</a>
+
+@if (mostrarModalAgendarCita)
+{
+    @section Scripts {
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                new bootstrap.Modal(document.getElementById('agendarCitaModal')).show();
+            });
+        </script>
+    }
+}

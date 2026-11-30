@@ -1,6 +1,7 @@
 using Gestor_Equipos.Data;
 using Gestor_Equipos.Services.Auth;
 using GestorEquipos.Models;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gestor_Equipos.Services.Implementations
@@ -8,13 +9,18 @@ namespace Gestor_Equipos.Services.Implementations
     public class AsignationService : IAsignationService
     {
         private readonly MyDbContext _dbContext;
+        private readonly IFileStorageService _fileStorageService;
 
-        public AsignationService(MyDbContext dbContext)
+        public AsignationService(MyDbContext dbContext, IFileStorageService fileStorageService)
         {
             _dbContext = dbContext;
+            _fileStorageService = fileStorageService;
         }
 
-        public async Task AssignAsync(int desktopId, int userId)
+        public async Task AssignAsync(
+            int desktopId, int userId,
+            IFormFile? foto = null, IFormFile? fotoNovedad = null, string? novedadDescripcion = null,
+            CancellationToken ct = default)
         {
             var desktop = await _dbContext.Desktops.SingleOrDefaultAsync(d => d.Id == desktopId)
                 ?? throw new InvalidOperationException("Equipo no encontrado.");
@@ -59,13 +65,19 @@ namespace Gestor_Equipos.Services.Implementations
             // context.
             async Task InsertAsync()
             {
+                var photos = await EntityPhotoUploadHelper.ProcessAsync(_fileStorageService, foto, fotoNovedad, novedadDescripcion, ct);
                 _dbContext.Asignations.Add(new Asignation
                 {
                     DesktopId = desktopId,
                     UserId = userId,
-                    DateAsignation = DateOnly.FromDateTime(DateTime.Now)
+                    DateAsignation = DateOnly.FromDateTime(DateTime.Now),
+                    FotoFileName = photos.FotoFileName,
+                    FotoContentType = photos.FotoContentType,
+                    FotoNovedadFileName = photos.FotoNovedadFileName,
+                    FotoNovedadContentType = photos.FotoNovedadContentType,
+                    NovedadDescripcion = photos.NovedadDescripcion
                 });
-                await _dbContext.SaveChangesAsync();
+                await _dbContext.SaveChangesAsync(ct);
             }
 
             if (_dbContext.Database.CurrentTransaction is not null)
@@ -87,24 +99,24 @@ namespace Gestor_Equipos.Services.Implementations
         // deactivating them (which would also release every *other* equipo/periférico they hold —
         // see AsignationService.AssignAsync's own comment, and DesktopService.DeactivateAsync for
         // the unrelated RAES retirement flow this deliberately does not touch).
-        public async Task ReturnAsync(int desktopId)
+        public async Task ReturnAsync(int desktopId, CancellationToken ct = default)
         {
             var currentAsignation = await _dbContext.Asignations
                 .Where(a => a.DesktopId == desktopId)
                 .Include(a => a.User)
                 .OrderByDescending(a => a.DateAsignation)
                 .ThenByDescending(a => a.Id)
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
 
             if (currentAsignation is null || !currentAsignation.User.Activo)
             {
                 throw new InvalidOperationException("Este equipo ya está Disponible.");
             }
 
-            var unassignedUser = await _dbContext.Users.SingleOrDefaultAsync(u => u.Email == AuthBootstrapper.UnassignedUserEmail)
+            var unassignedUser = await _dbContext.Users.SingleOrDefaultAsync(u => u.Email == AuthBootstrapper.UnassignedUserEmail, ct)
                 ?? throw new InvalidOperationException("No se encontró el usuario reservado 'Disponible'; no se puede devolver el equipo.");
 
-            await AssignAsync(desktopId, unassignedUser.Id);
+            await AssignAsync(desktopId, unassignedUser.Id, ct: ct);
         }
 
         public async Task<List<Asignation>> GetHistoryAsync(int desktopId, CancellationToken cancellationToken = default)
@@ -116,6 +128,26 @@ namespace Gestor_Equipos.Services.Implementations
                 .OrderByDescending(a => a.DateAsignation)
                 .ThenByDescending(a => a.Id)
                 .ToListAsync(cancellationToken);
+        }
+
+        public async Task<(byte[] Content, string ContentType)?> GetFotoAsync(int asignationId, bool novedad = false, CancellationToken ct = default)
+        {
+            var asignation = await _dbContext.Asignations.SingleOrDefaultAsync(a => a.Id == asignationId, ct);
+
+            var fileName = novedad ? asignation?.FotoNovedadFileName : asignation?.FotoFileName;
+            var contentType = novedad ? asignation?.FotoNovedadContentType : asignation?.FotoContentType;
+            if (fileName is null || contentType is null)
+            {
+                return null;
+            }
+
+            var bytes = await _fileStorageService.ReadAsync(fileName, ct);
+            if (bytes is null)
+            {
+                return null;
+            }
+
+            return (bytes, contentType);
         }
     }
 }

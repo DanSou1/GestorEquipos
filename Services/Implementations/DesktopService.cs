@@ -2,6 +2,7 @@ using Gestor_Equipos.Data;
 using Gestor_Equipos.Services.Auth;
 using GestorEquipos.Models;
 using GestorEquipos.Models.ViewModels.Desktop;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gestor_Equipos.Services.Implementations
@@ -10,11 +11,13 @@ namespace Gestor_Equipos.Services.Implementations
     {
         private readonly MyDbContext _dbContext;
         private readonly IAsignationService _asignationService;
+        private readonly IFileStorageService _fileStorageService;
 
-        public DesktopService(MyDbContext dbContext, IAsignationService asignationService)
+        public DesktopService(MyDbContext dbContext, IAsignationService asignationService, IFileStorageService fileStorageService)
         {
             _dbContext = dbContext;
             _asignationService = asignationService;
+            _fileStorageService = fileStorageService;
         }
 
         // Reduce assignment history in SQL; transfer at most one holder per desktop.
@@ -118,6 +121,8 @@ namespace Gestor_Equipos.Services.Implementations
                     AppDescription = desktop.Remote.AppDescription
                 },
                 Estado = desktop.Estado,
+                TieneFoto = desktop.FotoFileName is not null,
+                TieneFotoNovedad = desktop.FotoNovedadFileName is not null,
                 CurrentUserName = currentAsignation is null
                     ? "Sin asignar"
                     : isDisponible
@@ -129,8 +134,12 @@ namespace Gestor_Equipos.Services.Implementations
                 AsignationHistory = asignationHistory
                     .Select(a => new AsignationHistoryItem
                     {
+                        Id = a.Id,
                         UserName = $"{a.User.Name} {a.User.LastName}",
-                        DateAsignation = a.DateAsignation
+                        DateAsignation = a.DateAsignation,
+                        TieneFoto = a.FotoFileName is not null,
+                        TieneFotoNovedad = a.FotoNovedadFileName is not null,
+                        NovedadDescripcion = a.NovedadDescripcion
                     })
                     .ToList(),
                 Peripherals = desktop.Peripherals
@@ -194,7 +203,7 @@ namespace Gestor_Equipos.Services.Implementations
         // LOG-09: [Required] on an int only checks it was posted, not that the row exists —
         // a stale form, deleted catalog entry, or manipulated request used to reach SQL as a raw
         // FK violation (500). Validate existence up front and fail with a normal form error.
-        public async Task<int> CreateAsync(DesktopCreateViewModel vm)
+        public async Task<int> CreateAsync(DesktopCreateViewModel vm, CancellationToken ct = default)
         {
             vm.NameDesktop = vm.NameDesktop.ToUpperInvariant();
             vm.Disk = vm.Disk.ToUpperInvariant();
@@ -221,6 +230,8 @@ namespace Gestor_Equipos.Services.Implementations
 
             var (remoteId, newRemote) = ResolveRemoteSelection(vm, currentRemoteId: null);
 
+            var photos = await EntityPhotoUploadHelper.ProcessAsync(_fileStorageService, vm.Foto, vm.FotoNovedad, vm.NovedadDescripcion, ct);
+
             var desktop = new Desktop
             {
                 NameDesktop = vm.NameDesktop,
@@ -233,11 +244,16 @@ namespace Gestor_Equipos.Services.Implementations
                 RamType = vm.RamType,
                 RemoteId = remoteId,
                 Remote = newRemote,
-                Estado = true
+                Estado = true,
+                FotoFileName = photos.FotoFileName,
+                FotoContentType = photos.FotoContentType,
+                FotoNovedadFileName = photos.FotoNovedadFileName,
+                FotoNovedadContentType = photos.FotoNovedadContentType,
+                NovedadDescripcion = photos.NovedadDescripcion
             };
 
             _dbContext.Desktops.Add(desktop);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(ct);
             return desktop.Id;
         }
 
@@ -337,9 +353,12 @@ namespace Gestor_Equipos.Services.Implementations
         // desktop was left inactive with no matching Asignation row — and retrying just no-op'd
         // (Estado was already false) without ever creating the missing history. Resolve the RAES
         // user before writing anything, and make the state flip + reassignment one transaction.
-        public async Task DeactivateAsync(int desktopId)
+        public async Task DeactivateAsync(
+            int desktopId,
+            IFormFile? foto = null, IFormFile? fotoNovedad = null, string? novedadDescripcion = null,
+            CancellationToken ct = default)
         {
-            var desktop = await _dbContext.Desktops.SingleOrDefaultAsync(d => d.Id == desktopId)
+            var desktop = await _dbContext.Desktops.SingleOrDefaultAsync(d => d.Id == desktopId, ct)
                 ?? throw new InvalidOperationException("Equipo no encontrado.");
 
             if (!desktop.Estado)
@@ -347,17 +366,17 @@ namespace Gestor_Equipos.Services.Implementations
                 return;
             }
 
-            var raesUser = await _dbContext.Users.SingleOrDefaultAsync(u => u.Email == AuthBootstrapper.RaesUserEmail)
+            var raesUser = await _dbContext.Users.SingleOrDefaultAsync(u => u.Email == AuthBootstrapper.RaesUserEmail, ct)
                 ?? throw new InvalidOperationException("No se encontró el usuario reservado RAES; no se puede dar de baja el equipo.");
 
             var strategy = _dbContext.Database.CreateExecutionStrategy();
             await strategy.ExecuteAsync(async () =>
             {
-                await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+                await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
                 desktop.Estado = false;
-                await _dbContext.SaveChangesAsync();
-                await _asignationService.AssignAsync(desktopId, raesUser.Id);
-                await transaction.CommitAsync();
+                await _dbContext.SaveChangesAsync(ct);
+                await _asignationService.AssignAsync(desktopId, raesUser.Id, foto, fotoNovedad, novedadDescripcion, ct);
+                await transaction.CommitAsync(ct);
             });
         }
 
@@ -403,6 +422,26 @@ namespace Gestor_Equipos.Services.Implementations
                 Disponibles = rows.Count(r => r.Estado && r.HolderActivo != true),
                 Raes = rows.Count(r => !r.Estado)
             };
+        }
+
+        public async Task<(byte[] Content, string ContentType)?> GetFotoAsync(int desktopId, bool novedad = false, CancellationToken ct = default)
+        {
+            var desktop = await _dbContext.Desktops.SingleOrDefaultAsync(d => d.Id == desktopId, ct);
+
+            var fileName = novedad ? desktop?.FotoNovedadFileName : desktop?.FotoFileName;
+            var contentType = novedad ? desktop?.FotoNovedadContentType : desktop?.FotoContentType;
+            if (fileName is null || contentType is null)
+            {
+                return null;
+            }
+
+            var bytes = await _fileStorageService.ReadAsync(fileName, ct);
+            if (bytes is null)
+            {
+                return null;
+            }
+
+            return (bytes, contentType);
         }
 
         private void LogIfChanged(int desktopId, string fieldName, string? oldValue, string? newValue, int changedByUserSystemId, DateOnly date)

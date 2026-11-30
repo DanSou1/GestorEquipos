@@ -12,7 +12,7 @@ namespace GestorEquipos.Tests.Services
             using var db = TestHelpers.CreateDbContext();
             var desktop = TestHelpers.CreateDesktop(db);
             var user = TestHelpers.CreateUser(db, "Ana");
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await service.AssignAsync(desktop.Id, user.Id);
 
@@ -26,7 +26,7 @@ namespace GestorEquipos.Tests.Services
         {
             using var db = TestHelpers.CreateDbContext();
             var user = TestHelpers.CreateUser(db, "Ana");
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => service.AssignAsync(9999, user.Id));
         }
@@ -37,7 +37,7 @@ namespace GestorEquipos.Tests.Services
             using var db = TestHelpers.CreateDbContext();
             var desktop = TestHelpers.CreateDesktop(db, estado: false);
             var user = TestHelpers.CreateUser(db, "Ana");
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => service.AssignAsync(desktop.Id, user.Id));
         }
@@ -48,7 +48,7 @@ namespace GestorEquipos.Tests.Services
             using var db = TestHelpers.CreateDbContext();
             var desktop = TestHelpers.CreateDesktop(db, estado: false);
             var raesUser = TestHelpers.CreateReservedUser(db, AuthBootstrapper.RaesUserEmail);
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await service.AssignAsync(desktop.Id, raesUser.Id);
 
@@ -64,7 +64,7 @@ namespace GestorEquipos.Tests.Services
             var desktop = TestHelpers.CreateDesktop(db);
             var userA = TestHelpers.CreateUser(db, "AdministradorDeSistemas");
             var userB = TestHelpers.CreateUser(db, "Daniel");
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await service.AssignAsync(desktop.Id, userA.Id);
             var firstRow = await db.Asignations.SingleAsync(a => a.DesktopId == desktop.Id);
@@ -90,7 +90,7 @@ namespace GestorEquipos.Tests.Services
             var desktop = TestHelpers.CreateDesktop(db);
             var userA = TestHelpers.CreateUser(db, "AdministradorDeSistemas");
             var userB = TestHelpers.CreateUser(db, "Daniel");
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await service.AssignAsync(desktop.Id, userA.Id);
             await service.AssignAsync(desktop.Id, userB.Id);
@@ -108,7 +108,7 @@ namespace GestorEquipos.Tests.Services
             using var db = TestHelpers.CreateDbContext();
             var desktop = TestHelpers.CreateDesktop(db);
             var user = TestHelpers.CreateUser(db, "Ana");
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await service.AssignAsync(desktop.Id, user.Id);
             await service.AssignAsync(desktop.Id, user.Id);
@@ -125,7 +125,7 @@ namespace GestorEquipos.Tests.Services
             var desktop = TestHelpers.CreateDesktop(db);
             var inactiveHolder = TestHelpers.CreateUser(db, "Ana", activo: false);
             var newUser = TestHelpers.CreateUser(db, "Daniel");
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             db.Asignations.Add(new GestorEquipos.Models.Asignation
             {
@@ -148,7 +148,7 @@ namespace GestorEquipos.Tests.Services
             using var db = TestHelpers.CreateDbContext();
             var desktop = TestHelpers.CreateDesktop(db);
             var inactiveUser = TestHelpers.CreateUser(db, "Ana", activo: false);
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => service.AssignAsync(desktop.Id, inactiveUser.Id));
         }
@@ -160,7 +160,7 @@ namespace GestorEquipos.Tests.Services
             var desktop = TestHelpers.CreateDesktop(db);
             var user = TestHelpers.CreateUser(db, "Ana");
             TestHelpers.CreateReservedUser(db, AuthBootstrapper.UnassignedUserEmail);
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await service.AssignAsync(desktop.Id, user.Id);
             await service.ReturnAsync(desktop.Id);
@@ -178,7 +178,7 @@ namespace GestorEquipos.Tests.Services
         {
             using var db = TestHelpers.CreateDbContext();
             var desktop = TestHelpers.CreateDesktop(db);
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => service.ReturnAsync(desktop.Id));
         }
@@ -190,7 +190,7 @@ namespace GestorEquipos.Tests.Services
             var desktop = TestHelpers.CreateDesktop(db);
             var userA = TestHelpers.CreateUser(db, "Ana");
             var userB = TestHelpers.CreateUser(db, "Beto");
-            var service = new AsignationService(db);
+            var service = new AsignationService(db, new FakeFileStorageService());
 
             db.Asignations.Add(new GestorEquipos.Models.Asignation
             {
@@ -210,6 +210,97 @@ namespace GestorEquipos.Tests.Services
 
             Assert.Equal(userB.Id, history[0].UserId);
             Assert.Equal(userA.Id, history[1].UserId);
+        }
+
+        [Fact]
+        public async Task AssignAsync_ConFoto_PersisteYPermiteRecuperarla()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var desktop = TestHelpers.CreateDesktop(db);
+            var user = TestHelpers.CreateUser(db, "Ana");
+            var service = new AsignationService(db, new FakeFileStorageService());
+
+            await service.AssignAsync(desktop.Id, user.Id, new FakeFormFile(TestHelpers.CreateTestJpegBytes()));
+
+            var row = await db.Asignations.SingleAsync(a => a.DesktopId == desktop.Id);
+            Assert.NotNull(row.FotoFileName);
+            Assert.Null(row.FotoNovedadFileName);
+
+            var foto = await service.GetFotoAsync(row.Id);
+            Assert.NotNull(foto);
+            Assert.Equal("image/jpeg", foto!.Value.ContentType);
+        }
+
+        [Fact]
+        public async Task AssignAsync_ConFotoYNovedadConDescripcion_PersisteAmbasYLaDescripcion()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var desktop = TestHelpers.CreateDesktop(db);
+            var user = TestHelpers.CreateUser(db, "Ana");
+            var service = new AsignationService(db, new FakeFileStorageService());
+
+            await service.AssignAsync(
+                desktop.Id, user.Id,
+                new FakeFormFile(TestHelpers.CreateTestJpegBytes()),
+                new FakeFormFile(TestHelpers.CreateTestJpegBytes()),
+                "  Golpe en la carcasa  ");
+
+            var row = await db.Asignations.SingleAsync(a => a.DesktopId == desktop.Id);
+            Assert.NotNull(row.FotoFileName);
+            Assert.NotNull(row.FotoNovedadFileName);
+            Assert.Equal("Golpe en la carcasa", row.NovedadDescripcion);
+
+            var fotoNovedad = await service.GetFotoAsync(row.Id, novedad: true);
+            Assert.NotNull(fotoNovedad);
+        }
+
+        [Fact]
+        public async Task AssignAsync_SinFotos_NuncaPersisteCamposDeFoto()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var desktop = TestHelpers.CreateDesktop(db);
+            var user = TestHelpers.CreateUser(db, "Ana");
+            var service = new AsignationService(db, new FakeFileStorageService());
+
+            await service.AssignAsync(desktop.Id, user.Id);
+
+            var row = await db.Asignations.SingleAsync(a => a.DesktopId == desktop.Id);
+            Assert.Null(row.FotoFileName);
+            Assert.Null(row.FotoNovedadFileName);
+            Assert.Null(row.NovedadDescripcion);
+        }
+
+        [Fact]
+        public async Task ReturnAsync_NuncaPersisteFotos()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var desktop = TestHelpers.CreateDesktop(db);
+            var user = TestHelpers.CreateUser(db, "Ana");
+            TestHelpers.CreateReservedUser(db, AuthBootstrapper.UnassignedUserEmail);
+            var service = new AsignationService(db, new FakeFileStorageService());
+
+            await service.AssignAsync(desktop.Id, user.Id, new FakeFormFile(TestHelpers.CreateTestJpegBytes()));
+            await service.ReturnAsync(desktop.Id);
+
+            var returnRow = (await service.GetHistoryAsync(desktop.Id))[0];
+            Assert.Null(returnRow.FotoFileName);
+            Assert.Null(returnRow.FotoNovedadFileName);
+        }
+
+        [Fact]
+        public async Task GetFotoAsync_SinFoto_RetornaNull()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var desktop = TestHelpers.CreateDesktop(db);
+            var user = TestHelpers.CreateUser(db, "Ana");
+            var service = new AsignationService(db, new FakeFileStorageService());
+
+            await service.AssignAsync(desktop.Id, user.Id);
+            var row = await db.Asignations.SingleAsync(a => a.DesktopId == desktop.Id);
+
+            var foto = await service.GetFotoAsync(row.Id);
+
+            Assert.Null(foto);
         }
     }
 }

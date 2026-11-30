@@ -4,6 +4,7 @@ using Gestor_Equipos.Services.Auth;
 using Gestor_Equipos.Services.Implementations;
 using GestorEquipos.Models;
 using GestorEquipos.Models.ViewModels.CasoTI;
+using GestorEquipos.Tests.TestDoubles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -12,26 +13,70 @@ namespace GestorEquipos.Tests.Services
 {
     public class CasoTIServiceTests
     {
-        private class RecordingEmailService : IEmailService
+        private class FakeFileStorageService : IFileStorageService
         {
-            public List<(string ToEmail, string ToName, string Subject, string BodyHtml)> Sent { get; } = new();
-            public bool ThrowOnSend { get; set; }
+            public Dictionary<string, byte[]> Saved { get; } = new();
+            public bool ThrowOnDelete { get; set; }
 
-            public Task SendAsync(string toEmail, string toName, string subject, string bodyHtml,
-                IReadOnlyList<EmailAttachment> attachments, CancellationToken cancellationToken = default)
+            public Task<string> SaveAsync(byte[] content, string fileExtension, CancellationToken ct = default)
             {
-                if (ThrowOnSend)
+                var fileName = $"{Guid.NewGuid():N}{fileExtension}";
+                Saved[fileName] = content;
+                return Task.FromResult(fileName);
+            }
+
+            public Task<byte[]?> ReadAsync(string fileName, CancellationToken ct = default) =>
+                Task.FromResult(Saved.TryGetValue(fileName, out var bytes) ? bytes : null);
+
+            public Task<bool> DeleteAsync(string fileName, CancellationToken ct = default)
+            {
+                if (ThrowOnDelete)
                 {
-                    throw new InvalidOperationException("SMTP falló (simulado).");
+                    throw new InvalidOperationException("Storage falló (simulado).");
                 }
 
-                Sent.Add((toEmail, toName, subject, bodyHtml));
-                return Task.CompletedTask;
+                return Task.FromResult(Saved.Remove(fileName));
             }
         }
 
-        private static CasoTIService CreateService(MyDbContext db, RecordingEmailService? emailService = null) =>
-            new(db, emailService ?? new RecordingEmailService(), NullLogger<CasoTIService>.Instance);
+        private class FakeFormFile : Microsoft.AspNetCore.Http.IFormFile
+        {
+            private readonly byte[] _content;
+
+            public FakeFormFile(byte[] content, string fileName = "foto.jpg", string contentType = "image/jpeg")
+            {
+                _content = content;
+                FileName = fileName;
+                ContentType = contentType;
+            }
+
+            public string ContentType { get; }
+            public string ContentDisposition => string.Empty;
+            public Microsoft.AspNetCore.Http.IHeaderDictionary Headers { get; } = new Microsoft.AspNetCore.Http.HeaderDictionary();
+            public long Length => _content.Length;
+            public string Name => "Foto";
+            public string FileName { get; }
+
+            public void CopyTo(Stream target) => target.Write(_content, 0, _content.Length);
+
+            public Task CopyToAsync(Stream target, CancellationToken cancellationToken = default) =>
+                target.WriteAsync(_content, 0, _content.Length, cancellationToken);
+
+            public Stream OpenReadStream() => new MemoryStream(_content);
+        }
+
+        private static byte[] CreateTestJpegBytes(int width = 20, int height = 20)
+        {
+            using var bitmap = new SkiaSharp.SKBitmap(width, height);
+            using var canvas = new SkiaSharp.SKCanvas(bitmap);
+            canvas.Clear(SkiaSharp.SKColors.CornflowerBlue);
+            using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
+            using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 90);
+            return data.ToArray();
+        }
+
+        private static CasoTIService CreateService(MyDbContext db, RecordingEmailService? emailService = null, FakeFileStorageService? fileStorage = null) =>
+            new(db, emailService ?? new RecordingEmailService(), fileStorage ?? new FakeFileStorageService(), NullLogger<CasoTIService>.Instance);
 
         private static int SeedTipoCaso(MyDbContext db, string nombre = "Soporte de impresora")
         {
@@ -156,6 +201,201 @@ namespace GestorEquipos.Tests.Services
 
             var caso = await db.CasosTI.SingleAsync(c => c.Id == id);
             Assert.Equal("Ventas", caso.AreaSnapshot);
+        }
+
+        [Fact]
+        public async Task CreateAsync_WithoutFoto_LeavesFotoFieldsNull()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            var id = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var caso = await db.CasosTI.SingleAsync(c => c.Id == id);
+            Assert.Null(caso.FotoFileName);
+            Assert.Null(caso.FotoContentType);
+        }
+
+        [Fact]
+        public async Task CreateAsync_WithValidFoto_SavesProcessedBytesAndSetsFileNameAndContentType()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var fileStorage = new FakeFileStorageService();
+            var service = CreateService(db, fileStorage: fileStorage);
+
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(CreateTestJpegBytes());
+
+            var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var caso = await db.CasosTI.SingleAsync(c => c.Id == id);
+            Assert.NotNull(caso.FotoFileName);
+            Assert.Equal("image/jpeg", caso.FotoContentType);
+            Assert.True(fileStorage.Saved.ContainsKey(caso.FotoFileName!));
+        }
+
+        [Fact]
+        public async Task CreateAsync_WithFotoTooLarge_ThrowsAndDoesNotCallFileStorage()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var fileStorage = new FakeFileStorageService();
+            var service = CreateService(db, fileStorage: fileStorage);
+
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(new byte[PhotoProcessor.MaxUploadBytes + 1]);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName));
+            Assert.Empty(fileStorage.Saved);
+        }
+
+        [Fact]
+        public async Task CreateAsync_WithInvalidImageBytes_ThrowsAndDoesNotPersistCaso()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(System.Text.Encoding.UTF8.GetBytes("no soy una imagen"));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName));
+            Assert.Empty(db.CasosTI);
+        }
+
+        [Fact]
+        public async Task GetFotoAsync_OwnerColaborador_ReturnsBytes()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var fileStorage = new FakeFileStorageService();
+            var service = CreateService(db, fileStorage: fileStorage);
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(CreateTestJpegBytes());
+            var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var result = await service.GetFotoAsync(id, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            Assert.NotNull(result);
+            Assert.Equal("image/jpeg", result!.Value.ContentType);
+        }
+
+        [Fact]
+        public async Task GetFotoAsync_OtherColaborador_ReturnsNull()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var otraPersona = SeedPersonaAtendida(db, "Persona2");
+            var tipoCasoId = SeedTipoCaso(db);
+            var fileStorage = new FakeFileStorageService();
+            var service = CreateService(db, fileStorage: fileStorage);
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(CreateTestJpegBytes());
+            var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var result = await service.GetFotoAsync(id, 2, otraPersona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            Assert.Null(result);
+        }
+
+        [Fact]
+        public async Task GetFotoAsync_NoFotoOnCaso_ReturnsNull()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var id = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var result = await service.GetFotoAsync(id, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            Assert.Null(result);
+        }
+
+        [Fact]
+        public async Task GetFotoAsync_TecnicoOrAdministrador_CanReadAnyonesFoto()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var (tecnicoId, tecnicoPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var tipoCasoId = SeedTipoCaso(db);
+            var fileStorage = new FakeFileStorageService();
+            var service = CreateService(db, fileStorage: fileStorage);
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(CreateTestJpegBytes());
+            var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var result = await service.GetFotoAsync(id, tecnicoId, tecnicoPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            Assert.NotNull(result);
+        }
+
+        [Fact]
+        public async Task GetFotoAsync_Auditor_OnlyIfCasoResuelto()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var (auditorId, auditorPersona) = SeedTecnico(db, "aud1", AuthBootstrapper.AuditorRoleName);
+            var tipoCasoId = SeedTipoCaso(db);
+            var fileStorage = new FakeFileStorageService();
+            var service = CreateService(db, fileStorage: fileStorage);
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(CreateTestJpegBytes());
+            var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var resultWhileAbierto = await service.GetFotoAsync(id, auditorId, auditorPersona.Id, AuthBootstrapper.AuditorRoleName);
+            Assert.Null(resultWhileAbierto);
+
+            var caso = await db.CasosTI.SingleAsync(c => c.Id == id);
+            caso.Estado = CasoTIEstado.Resuelto;
+            await db.SaveChangesAsync();
+
+            var resultWhileResuelto = await service.GetFotoAsync(id, auditorId, auditorPersona.Id, AuthBootstrapper.AuditorRoleName);
+            Assert.NotNull(resultWhileResuelto);
+        }
+
+        [Fact]
+        public async Task DeleteAsync_WithFoto_AlsoDeletesFromFileStorage()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var fileStorage = new FakeFileStorageService();
+            var service = CreateService(db, fileStorage: fileStorage);
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(CreateTestJpegBytes());
+            var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+            Assert.NotEmpty(fileStorage.Saved);
+
+            await service.DeleteAsync(id, persona.Id);
+
+            Assert.Empty(fileStorage.Saved);
+        }
+
+        [Fact]
+        public async Task DeleteAsync_WithFoto_FileStorageThrows_StillDeletesDbRow()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var fileStorage = new FakeFileStorageService { ThrowOnDelete = true };
+            var service = CreateService(db, fileStorage: fileStorage);
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(CreateTestJpegBytes());
+            var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            await service.DeleteAsync(id, persona.Id);
+
+            Assert.Empty(db.CasosTI);
         }
 
         [Fact]

@@ -13,13 +13,22 @@ services:
       BootstrapAdmin__Password: "${BOOTSTRAP_ADMIN_PASSWORD:-}"
       Smtp__FromAddress: "${SMTP_FROM_ADDRESS:-}"
       Smtp__Password: "${SMTP_APP_PASSWORD:-}"
+      Fotos__BasePath: "/app/App_Data/fotos"
+      Zoom__AccountId: "${ZOOM_ACCOUNT_ID:-}"
+      Zoom__ClientId: "${ZOOM_CLIENT_ID:-}"
+      Zoom__ClientSecret: "${ZOOM_CLIENT_SECRET:-}"
     ports:
       - "8080:8080"
     volumes:
       # OPS-04: the image now runs as non-root user "appuser" (see Dockerfile), whose home
       # is /home/appuser — not /root. Update this path if that user ever changes.
       - dataprotection_keys:/home/appuser/.aspnet/DataProtection-Keys
+      # Fotos adjuntas a equipos, periféricos y casos TI, fuera de wwwroot (nunca servidas por
+      # UseStaticFiles sin autenticación) — ver CasoTIController/DesktopController/
+      # PeripheralController.Foto y LocalFileStorageService.
+      - fotos:/app/App_Data/fotos
     restart: unless-stopped
 
 volumes:
   dataprotection_keys:
+  fotos:

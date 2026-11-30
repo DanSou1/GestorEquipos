@@ -1,6 +1,7 @@
 using Gestor_Equipos.Data;
 using Gestor_Equipos.Services.Auth;
 using GestorEquipos.Models;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gestor_Equipos.Services.Implementations
@@ -8,13 +9,18 @@ namespace Gestor_Equipos.Services.Implementations
     public class PeripheralAssignmentService : IPeripheralAssignmentService
     {
         private readonly MyDbContext _dbContext;
+        private readonly IFileStorageService _fileStorageService;
 
-        public PeripheralAssignmentService(MyDbContext dbContext)
+        public PeripheralAssignmentService(MyDbContext dbContext, IFileStorageService fileStorageService)
         {
             _dbContext = dbContext;
+            _fileStorageService = fileStorageService;
         }
 
-        public async Task AssignAsync(int peripheralId, int userId)
+        public async Task AssignAsync(
+            int peripheralId, int userId,
+            IFormFile? foto = null, IFormFile? fotoNovedad = null, string? novedadDescripcion = null,
+            CancellationToken ct = default)
         {
             var peripheral = await _dbContext.Peripherals.SingleOrDefaultAsync(p => p.Id == peripheralId)
                 ?? throw new InvalidOperationException("Periférico no encontrado.");
@@ -58,13 +64,19 @@ namespace Gestor_Equipos.Services.Implementations
                         "Debe quedar Disponible antes de asignarlo a otra persona.");
                 }
 
+                var photos = await EntityPhotoUploadHelper.ProcessAsync(_fileStorageService, foto, fotoNovedad, novedadDescripcion, ct);
                 _dbContext.PeripheralAssignments.Add(new PeripheralAssignment
                 {
                     PeripheralId = peripheralId,
                     UserId = userId,
-                    DateAsignation = DateOnly.FromDateTime(DateTime.Now)
+                    DateAsignation = DateOnly.FromDateTime(DateTime.Now),
+                    FotoFileName = photos.FotoFileName,
+                    FotoContentType = photos.FotoContentType,
+                    FotoNovedadFileName = photos.FotoNovedadFileName,
+                    FotoNovedadContentType = photos.FotoNovedadContentType,
+                    NovedadDescripcion = photos.NovedadDescripcion
                 });
-                await _dbContext.SaveChangesAsync();
+                await _dbContext.SaveChangesAsync(ct);
             }
 
             if (_dbContext.Database.CurrentTransaction is not null)
@@ -91,6 +103,26 @@ namespace Gestor_Equipos.Services.Implementations
                 .OrderByDescending(a => a.DateAsignation)
                 .ThenByDescending(a => a.Id)
                 .ToListAsync(cancellationToken);
+        }
+
+        public async Task<(byte[] Content, string ContentType)?> GetFotoAsync(int assignmentId, bool novedad = false, CancellationToken ct = default)
+        {
+            var assignment = await _dbContext.PeripheralAssignments.SingleOrDefaultAsync(a => a.Id == assignmentId, ct);
+
+            var fileName = novedad ? assignment?.FotoNovedadFileName : assignment?.FotoFileName;
+            var contentType = novedad ? assignment?.FotoNovedadContentType : assignment?.FotoContentType;
+            if (fileName is null || contentType is null)
+            {
+                return null;
+            }
+
+            var bytes = await _fileStorageService.ReadAsync(fileName, ct);
+            if (bytes is null)
+            {
+                return null;
+            }
+
+            return (bytes, contentType);
         }
     }
 }
