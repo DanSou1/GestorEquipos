@@ -23,20 +23,10 @@
 <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
 
 <div class="app-card p-3 mb-3">
-    <h2 class="h5">Horarios ocupados (próximos días)</h2>
-    @if (!Model.Ocupados.Any())
-    {
-        <p class="text-muted mb-0">No hay horarios ocupados en los próximos días.</p>
-    }
-    else
-    {
-        <ul class="mb-0">
-            @foreach (var ocupado in Model.Ocupados)
-            {
-                <li>@ocupado.Inicio.ToString("dd/MM/yyyy HH:mm") - @ocupado.Fin.ToString("HH:mm")</li>
-            }
-        </ul>
-    }
+    <h2 class="h5">Calendario de reuniones</h2>
+    <div class="app-card--calendar-wrap">
+        <div id="salaVirtualCalendar" data-eventos-url="@Url.Action("Eventos", "SalaVirtual")"></div>
+    </div>
 </div>
 
 @if (Model.PuedeReservar)
@@ -51,7 +41,7 @@
             </div>
             <div class="mb-3">
                 <label class="form-label">Fecha y hora de inicio</label>
-                <input name="FechaHoraInicio" type="datetime-local" class="form-control" required />
+                <input name="FechaHoraInicio" id="fechaHoraInicioInput" type="datetime-local" class="form-control" required />
             </div>
             <div class="mb-3">
                 <label class="form-label">Duración (minutos)</label>
@@ -75,9 +65,8 @@
                     <th>Duración</th>
                     <th>Grabar</th>
                     <th>Link</th>
-                    <th>ID</th>
-                    <th>Passcode</th>
                     <th>Estado</th>
+                    <th>Invitación</th>
                     <th></th>
                 </tr>
             </thead>
@@ -99,8 +88,6 @@
                                 <span class="text-muted">-</span>
                             }
                         </td>
-                        <td>@reserva.MeetingId</td>
-                        <td>@(reserva.Passcode ?? "-")</td>
                         <td>
                             @if (reserva.Estado == SalaVirtualReservaEstado.Programada)
                             {
@@ -109,6 +96,19 @@
                             else
                             {
                                 <span class="badge bg-secondary">Cancelada</span>
+                            }
+                        </td>
+                        <td>
+                            @if (reserva.Estado == SalaVirtualReservaEstado.Programada)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-secondary btn-copiar-invitacion"
+                                        data-invite="@($"Reunión: {reserva.Asunto}\nFecha y hora: {reserva.FechaHoraInicio:dd/MM/yyyy HH:mm}\nIngresar: {reserva.JoinUrl}\nID de reunión: {reserva.MeetingId}\nContraseña: {reserva.Passcode ?? "N/A"}")">
+                                    Copiar invitación
+                                </button>
+                            }
+                            else
+                            {
+                                <span class="text-muted">-</span>
                             }
                         </td>
                         <td>
@@ -130,4 +130,10 @@
             <p class="text-muted p-3 mb-0">No tienes reservas.</p>
         }
     </div>
+}
+
+@section Scripts {
+    <script src="~/lib/fullcalendar/index.global.min.js" asp-append-version="true"></script>
+    <script src="~/lib/fullcalendar/es.global.min.js" asp-append-version="true"></script>
+    <script src="~/js/sala-virtual.js" asp-append-version="true"></script>
 }

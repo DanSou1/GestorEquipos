@@ -69,6 +69,21 @@ namespace Gestor_Equipos.Controllers
             return RedirectToAction(nameof(Index));
         }
 
+        // Datos del calendario (fetch AJAX de FullCalendar) — hereda el [Authorize] de clase,
+        // visibilidad completa (asunto + creador) para Colaborador y Auditor por igual.
+        [HttpGet]
+        public async Task<IActionResult> Eventos(DateTime desde, DateTime hasta)
+        {
+            var eventos = await _salaVirtualService.GetEventosAsync(desde, hasta, HttpContext.RequestAborted);
+            return Json(eventos.Select(e => new
+            {
+                title = e.Asunto,
+                start = e.Inicio.ToString("yyyy-MM-ddTHH:mm:ss"),
+                end = e.Fin.ToString("yyyy-MM-ddTHH:mm:ss"),
+                extendedProps = new { creador = e.Creador }
+            }));
+        }
+
         private int GetCurrentUsersId()
         {
             var claim = User.FindFirst("UserId")?.Value;

@@ -109,7 +109,7 @@ namespace GestorEquipos.Tests.Services
             var persona = SeedPersona(db);
             var slot = FutureSlot();
             var zoomClient = new FakeZoomMeetingClient();
-            zoomClient.ExternalMeetings[AccountA] = new() { (slot, slot.AddHours(1)) };
+            zoomClient.ExternalMeetings[AccountA] = new() { (9001L, "Externa", slot, slot.AddHours(1)) };
             var service = CreateService(db, zoomClient);
 
             var id = await service.ReservarAsync(NewVm(slot), persona.Id);
@@ -226,22 +226,67 @@ namespace GestorEquipos.Tests.Services
         }
 
         [Fact]
-        public async Task GetDisponibilidadAsync_OnlyShowsOcupadoWhenBothAccountsOverlap()
+        public async Task GetEventosAsync_IncludesLocalReservaWithCreadorName()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersona(db, "Ana");
+            var zoomClient = new FakeZoomMeetingClient();
+            var service = CreateService(db, zoomClient);
+            var slot = FutureSlot();
+            await service.ReservarAsync(NewVm(slot, asunto: "Reunión de Ana"), persona.Id);
+
+            var eventos = await service.GetEventosAsync(slot.AddHours(-1), slot.AddHours(2));
+
+            var evento = Assert.Single(eventos);
+            Assert.Equal("Reunión de Ana", evento.Asunto);
+            Assert.Equal("Ana Apellido", evento.Creador);
+            Assert.Equal(slot, evento.Inicio);
+        }
+
+        [Fact]
+        public async Task GetEventosAsync_IncludesExternalZoomMeetingNotInLocalDb()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var zoomClient = new FakeZoomMeetingClient();
+            var slot = FutureSlot();
+            zoomClient.ExternalMeetings[AccountA] = new() { (5001L, "Comité externo", slot, slot.AddHours(1)) };
+            var service = CreateService(db, zoomClient);
+
+            var eventos = await service.GetEventosAsync(slot.AddHours(-1), slot.AddHours(2));
+
+            var evento = Assert.Single(eventos);
+            Assert.Equal("Comité externo", evento.Asunto);
+            Assert.Contains(AccountA, evento.Creador);
+        }
+
+        [Fact]
+        public async Task GetEventosAsync_ExcludesLiveZoomMeetingThatMatchesALocalReserva()
         {
             using var db = TestHelpers.CreateDbContext();
             var persona = SeedPersona(db);
             var zoomClient = new FakeZoomMeetingClient();
-            var slot = FutureSlot();
             var service = CreateService(db, zoomClient);
+            var slot = FutureSlot();
             await service.ReservarAsync(NewVm(slot), persona.Id);
 
-            var agendaSoloUnaOcupada = await service.GetDisponibilidadAsync(persona.Id, AuthBootstrapper.ColaboradorRoleName);
-            Assert.Empty(agendaSoloUnaOcupada.Ocupados);
+            var eventos = await service.GetEventosAsync(slot.AddHours(-1), slot.AddHours(2));
 
+            Assert.Single(eventos);
+        }
+
+        [Fact]
+        public async Task GetEventosAsync_FiltersOutEventsOutsideRequestedRange()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersona(db);
+            var zoomClient = new FakeZoomMeetingClient();
+            var service = CreateService(db, zoomClient);
+            var slot = FutureSlot(daysAhead: 10);
             await service.ReservarAsync(NewVm(slot), persona.Id);
 
-            var agendaAmbasOcupadas = await service.GetDisponibilidadAsync(persona.Id, AuthBootstrapper.ColaboradorRoleName);
-            Assert.Single(agendaAmbasOcupadas.Ocupados);
+            var eventos = await service.GetEventosAsync(FutureSlot(daysAhead: 1), FutureSlot(daysAhead: 2));
+
+            Assert.Empty(eventos);
         }
 
         [Fact]

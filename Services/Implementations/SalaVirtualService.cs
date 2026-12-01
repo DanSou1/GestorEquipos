@@ -27,10 +27,8 @@ namespace Gestor_Equipos.Services.Implementations
             _configuration.GetSection("Zoom:Accounts").Get<string[]>()?.ToList() ?? new List<string>();
 
         public async Task<SalaVirtualAgendaViewModel> GetDisponibilidadAsync(
-            int actingUsersId, string actingUserRole, int diasAdelante = 14, CancellationToken ct = default)
+            int actingUsersId, string actingUserRole, CancellationToken ct = default)
         {
-            var accounts = GetConfiguredAccounts();
-
             // Auto-sync: si Administrador/Técnico borraron una reunión directo en Zoom, se
             // detecta aquí y se libera el horario — mismo patrón lazy-on-GET que
             // MaintenanceCampaignService.SyncOpenPeriodsAsync, sin IHostedService.
@@ -51,31 +49,7 @@ namespace Gestor_Equipos.Services.Implementations
             if (huboCambios)
             {
                 await _dbContext.SaveChangesAsync(ct);
-                reservasActivas = reservasActivas.Where(r => r.Estado == SalaVirtualReservaEstado.Programada).ToList();
             }
-
-            var horizonte = DateTime.Now.AddDays(diasAdelante);
-            List<(DateTime Start, DateTime End)>? ocupadoAcumulado = null;
-
-            foreach (var account in accounts)
-            {
-                var busyDb = reservasActivas
-                    .Where(r => r.ZoomAccountEmail == account)
-                    .Select(r => (r.FechaHoraInicio, r.FechaHoraInicio.AddMinutes(r.DurationMinutes)));
-
-                var busyLive = await _zoomClient.GetUpcomingMeetingsAsync(account, ct);
-                var busyAccount = busyDb.Concat(busyLive).ToList();
-
-                ocupadoAcumulado = ocupadoAcumulado is null
-                    ? busyAccount
-                    : TimeRangeUtils.GetOverlaps(ocupadoAcumulado, busyAccount);
-            }
-
-            var ocupados = (ocupadoAcumulado ?? new List<(DateTime Start, DateTime End)>())
-                .Where(o => o.Start <= horizonte)
-                .OrderBy(o => o.Start)
-                .Select(o => new SalaVirtualOcupacionViewModel { Inicio = o.Start, Fin = o.End })
-                .ToList();
 
             var misReservas = new List<SalaVirtualReservaViewModel>();
             if (actingUserRole == AuthBootstrapper.ColaboradorRoleName)
@@ -100,10 +74,57 @@ namespace Gestor_Equipos.Services.Implementations
 
             return new SalaVirtualAgendaViewModel
             {
-                Ocupados = ocupados,
                 MisReservas = misReservas,
                 PuedeReservar = actingUserRole == AuthBootstrapper.ColaboradorRoleName
             };
+        }
+
+        // Calendario de Sala Virtual (GET SalaVirtual/Eventos) — a diferencia de Ocupados (ya
+        // eliminado), muestra cada reunión individual con su asunto y creador, combinando
+        // reservas locales con lo que exista en vivo en cada cuenta Zoom configurada (unión,
+        // no intersección: una reunión en CUALQUIERA de las cuentas cuenta como ocupado — ver
+        // LOG de corrección del bug de visibilidad). Nunca escribe en BD (el auto-sync de
+        // GetDisponibilidadAsync ya corrió en el Index GET previo a este fetch AJAX).
+        public async Task<List<SalaVirtualEventoViewModel>> GetEventosAsync(
+            DateTime desdeLocal, DateTime hastaLocal, CancellationToken ct = default)
+        {
+            var reservasLocales = await _dbContext.SalaVirtualReservas
+                .Where(r => r.Estado == SalaVirtualReservaEstado.Programada &&
+                    r.FechaHoraInicio < hastaLocal &&
+                    desdeLocal < r.FechaHoraInicio.AddMinutes(r.DurationMinutes))
+                .Include(r => r.CreatedByUsers)
+                .ToListAsync(ct);
+
+            var idsLocales = reservasLocales.Select(r => r.ZoomMeetingId).ToHashSet();
+
+            var eventos = reservasLocales
+                .Select(r => new SalaVirtualEventoViewModel
+                {
+                    Asunto = r.Asunto,
+                    Inicio = r.FechaHoraInicio,
+                    Fin = r.FechaHoraInicio.AddMinutes(r.DurationMinutes),
+                    Creador = $"{r.CreatedByUsers.Name} {r.CreatedByUsers.LastName}"
+                })
+                .ToList();
+
+            foreach (var account in GetConfiguredAccounts())
+            {
+                var reunionesVivo = await _zoomClient.GetUpcomingMeetingDetailsAsync(account, ct);
+                var externas = reunionesVivo.Where(m =>
+                    m.StartLocal < hastaLocal &&
+                    desdeLocal < m.EndLocal &&
+                    !idsLocales.Contains(m.MeetingId));
+
+                eventos.AddRange(externas.Select(m => new SalaVirtualEventoViewModel
+                {
+                    Asunto = m.Topic,
+                    Inicio = m.StartLocal,
+                    Fin = m.EndLocal,
+                    Creador = $"Organizador: {account}"
+                }));
+            }
+
+            return eventos.OrderBy(e => e.Inicio).ToList();
         }
 
         public async Task<int> ReservarAsync(SalaVirtualReservarViewModel vm, int actingUsersId, CancellationToken ct = default)

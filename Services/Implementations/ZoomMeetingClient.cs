@@ -85,6 +85,30 @@ namespace Gestor_Equipos.Services.Implementations
 
         public async Task<List<(DateTime Start, DateTime End)>> GetUpcomingMeetingsAsync(string accountEmail, CancellationToken ct = default)
         {
+            var items = await FetchUpcomingMeetingItemsAsync(accountEmail, ct);
+            return items
+                .Select(m =>
+                {
+                    var startLocal = ParseStartLocal(m);
+                    return (startLocal, startLocal.AddMinutes(m.Duration));
+                })
+                .ToList();
+        }
+
+        public async Task<List<ZoomMeetingSummary>> GetUpcomingMeetingDetailsAsync(string accountEmail, CancellationToken ct = default)
+        {
+            var items = await FetchUpcomingMeetingItemsAsync(accountEmail, ct);
+            return items
+                .Select(m =>
+                {
+                    var startLocal = ParseStartLocal(m);
+                    return new ZoomMeetingSummary(m.Id, m.Topic, startLocal, startLocal.AddMinutes(m.Duration));
+                })
+                .ToList();
+        }
+
+        private async Task<List<MeetingListItem>> FetchUpcomingMeetingItemsAsync(string accountEmail, CancellationToken ct)
+        {
             using var request = await BuildRequestAsync(HttpMethod.Get, $"users/{Uri.EscapeDataString(accountEmail)}/meetings?type=upcoming&page_size=300", ct);
             using var response = await _httpClient.SendAsync(request, ct);
             response.EnsureSuccessStatusCode();
@@ -92,18 +116,16 @@ namespace Gestor_Equipos.Services.Implementations
             var payload = await response.Content.ReadFromJsonAsync<MeetingListResponse>(cancellationToken: ct)
                 ?? new MeetingListResponse();
 
-            // Zoom siempre devuelve start_time en UTC real (sufijo Z), sin importar la zona
-            // horaria configurada al crear la reunión — se convierte de vuelta a hora de
-            // Colombia para que sea comparable con lo que guardamos en nuestra BD.
-            return payload.Meetings
-                .Where(m => m.StartTime is not null)
-                .Select(m =>
-                {
-                    var startUtc = DateTime.Parse(m.StartTime!).ToUniversalTime();
-                    var startLocal = ColombiaTime.FromUtc(startUtc);
-                    return (startLocal, startLocal.AddMinutes(m.Duration));
-                })
-                .ToList();
+            return payload.Meetings.Where(m => m.StartTime is not null).ToList();
+        }
+
+        // Zoom siempre devuelve start_time en UTC real (sufijo Z), sin importar la zona horaria
+        // configurada al crear la reunión — se convierte de vuelta a hora de Colombia para que
+        // sea comparable con lo que guardamos en nuestra BD.
+        private static DateTime ParseStartLocal(MeetingListItem item)
+        {
+            var startUtc = DateTime.Parse(item.StartTime!).ToUniversalTime();
+            return ColombiaTime.FromUtc(startUtc);
         }
 
         private async Task<HttpRequestMessage> BuildRequestAsync(HttpMethod method, string relativeUrl, CancellationToken ct)
@@ -145,6 +167,8 @@ namespace Gestor_Equipos.Services.Implementations
 
         private class MeetingListItem
         {
+            [JsonPropertyName("id")] public long Id { get; set; }
+            [JsonPropertyName("topic")] public string Topic { get; set; } = string.Empty;
             [JsonPropertyName("start_time")] public string? StartTime { get; set; }
             [JsonPropertyName("duration")] public int Duration { get; set; }
         }

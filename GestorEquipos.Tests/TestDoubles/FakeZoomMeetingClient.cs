@@ -6,14 +6,15 @@ namespace GestorEquipos.Tests.TestDoubles
     {
         private long _nextMeetingId = 1000;
 
-        public record FakeMeeting(string AccountEmail, DateTime Start, DateTime End, bool Deleted);
+        public record FakeMeeting(string AccountEmail, string Topic, DateTime Start, DateTime End, bool Deleted);
 
         // Reuniones "creadas" por este fake (vía CreateMeetingAsync), por MeetingId.
         public Dictionary<long, FakeMeeting> Created { get; } = new();
 
         // Reuniones "externas" simuladas (creadas directo en Zoom, fuera del aplicativo) por
-        // cuenta — para probar el cruce en vivo contra Zoom en ReservarAsync/GetDisponibilidadAsync.
-        public Dictionary<string, List<(DateTime Start, DateTime End)>> ExternalMeetings { get; } = new();
+        // cuenta — para probar el cruce en vivo contra Zoom en ReservarAsync/GetDisponibilidadAsync
+        // y el merge de GetEventosAsync (Id/Topic para poder des-duplicar y mostrar asunto).
+        public Dictionary<string, List<(long Id, string Topic, DateTime Start, DateTime End)>> ExternalMeetings { get; } = new();
 
         public bool ThrowOnCreate { get; set; }
         public bool ThrowOnDelete { get; set; }
@@ -31,7 +32,7 @@ namespace GestorEquipos.Tests.TestDoubles
             CreateCalls.Add((accountEmail, topic, startTimeLocal, durationMinutes, recordToCloud));
 
             var meetingId = _nextMeetingId++;
-            Created[meetingId] = new FakeMeeting(accountEmail, startTimeLocal, startTimeLocal.AddMinutes(durationMinutes), false);
+            Created[meetingId] = new FakeMeeting(accountEmail, topic, startTimeLocal, startTimeLocal.AddMinutes(durationMinutes), false);
 
             return Task.FromResult(new ZoomMeetingResult(meetingId, $"https://zoom.us/j/{meetingId}", "123456"));
         }
@@ -60,12 +61,25 @@ namespace GestorEquipos.Tests.TestDoubles
         public Task<List<(DateTime Start, DateTime End)>> GetUpcomingMeetingsAsync(string accountEmail, CancellationToken ct = default)
         {
             var fromExternal = ExternalMeetings.TryGetValue(accountEmail, out var externalList)
-                ? externalList
-                : new List<(DateTime Start, DateTime End)>();
+                ? externalList.Select(m => (m.Start, m.End))
+                : Enumerable.Empty<(DateTime Start, DateTime End)>();
 
             var fromCreated = Created.Values
                 .Where(m => m.AccountEmail == accountEmail && !m.Deleted)
                 .Select(m => (m.Start, m.End));
+
+            return Task.FromResult(fromExternal.Concat(fromCreated).ToList());
+        }
+
+        public Task<List<ZoomMeetingSummary>> GetUpcomingMeetingDetailsAsync(string accountEmail, CancellationToken ct = default)
+        {
+            var fromExternal = ExternalMeetings.TryGetValue(accountEmail, out var externalList)
+                ? externalList.Select(m => new ZoomMeetingSummary(m.Id, m.Topic, m.Start, m.End))
+                : Enumerable.Empty<ZoomMeetingSummary>();
+
+            var fromCreated = Created
+                .Where(kvp => kvp.Value.AccountEmail == accountEmail && !kvp.Value.Deleted)
+                .Select(kvp => new ZoomMeetingSummary(kvp.Key, kvp.Value.Topic, kvp.Value.Start, kvp.Value.End));
 
             return Task.FromResult(fromExternal.Concat(fromCreated).ToList());
         }
