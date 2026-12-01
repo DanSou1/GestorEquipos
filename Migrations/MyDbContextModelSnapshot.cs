@@ -910,61 +910,6 @@ namespace GestorEquipos.Migrations
                     b.ToTable("Rol", (string)null);
                 });
 
-            modelBuilder.Entity("GestorEquipos.Models.SalaVirtualReserva", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("Asunto")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("nvarchar(150)");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int>("CreatedByUsersId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("DurationMinutes")
-                        .HasColumnType("int");
-
-                    b.Property<int>("Estado")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime>("FechaHoraInicio")
-                        .HasColumnType("datetime2");
-
-                    b.Property<bool>("Grabar")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("ZoomAccountEmail")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("ZoomJoinUrl")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<long>("ZoomMeetingId")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("ZoomPasscode")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CreatedByUsersId");
-
-                    b.ToTable("SalaVirtualReserva", (string)null);
-                });
-
             modelBuilder.Entity("GestorEquipos.Models.SpecChangeLog", b =>
                 {
                     b.Property<int>("Id")
@@ -1404,17 +1349,6 @@ namespace GestorEquipos.Migrations
                     b.Navigation("MaintenanceType");
 
                     b.Navigation("Peripheral");
-                });
-
-            modelBuilder.Entity("GestorEquipos.Models.SalaVirtualReserva", b =>
-                {
-                    b.HasOne("GestorEquipos.Models.Users", "CreatedByUsers")
-                        .WithMany()
-                        .HasForeignKey("CreatedByUsersId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("CreatedByUsers");
                 });
 
             modelBuilder.Entity("GestorEquipos.Models.SpecChangeLog", b =>

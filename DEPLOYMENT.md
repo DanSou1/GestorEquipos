@@ -199,13 +199,9 @@ Este volumen (con su nombre actual `fotos`) nunca se ha desplegado al servidor r
 
 Solo el nombre de archivo + content-type (y, para la foto de "novedad", una breve descripción de texto) se guardan en la base de datos — en `CasoTI.FotoFileName`/`FotoContentType`, y desde que se agregó soporte para equipos/periféricos, también en `Desktop`, `Peripheral`, `Asignation` y `PeripheralAssignment` (`FotoFileName`/`FotoContentType`/`FotoNovedadFileName`/`FotoNovedadContentType`/`NovedadDescripcion`). Los bytes nunca están en la base de datos.
 
-### 5.2. Sala Virtual (Zoom) — credenciales, sin volumen nuevo
+### 5.2. Sala Virtual (Zoom) — módulo eliminado
 
-El módulo "Sala Virtual" crea/cancela reuniones reales en 2 cuentas Zoom licenciadas (`Zoom:Accounts` en `appsettings.json`) vía una app Server-to-Server OAuth del Zoom Marketplace. A diferencia de las fotos de Casos TI, **no persiste ningún archivo en disco** — todo lo que guarda (asunto, horario, `ZoomMeetingId`/`ZoomJoinUrl`/`ZoomPasscode`) vive en la tabla `SalaVirtualReserva` de la BD, así que no hace falta ningún volumen Docker nuevo.
-
-Variables de entorno nuevas en `.env` (ver `.env.example`): `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID` (ninguna de las dos es secreta) y `ZOOM_CLIENT_SECRET` (sí lo es — tratarla igual que `SMTP_APP_PASSWORD`). Se mapean en `docker-compose.yml` a `Zoom__AccountId`/`Zoom__ClientId`/`Zoom__ClientSecret`.
-
-Antes de desplegar, confirmar en el Zoom Marketplace (app "GestorEquipos - Salas Virtuales") que los scopes siguen activos: `meeting:write:meeting:admin` (crear), `meeting:delete:meeting:admin` (cancelar), `meeting:read:meeting:admin` (verificar existencia — usado para detectar si alguien borró la reunión directo en Zoom), `meeting:read:list_upcoming_meetings:admin` (calcular disponibilidad). Si el servidor real llega a usar cuentas Zoom distintas a las de desarrollo, actualizar `Zoom:Accounts` en `appsettings.json` (no son secretas, pueden ir directo en el archivo versionado).
+Hubo un módulo "Sala Virtual" que creaba/cancelaba reuniones en 2 cuentas Zoom licenciadas vía Server-to-Server OAuth (`SalaVirtualController`/`SalaVirtualService`/`ZoomMeetingClient`, tabla `SalaVirtualReserva`). Se eliminó por completo del código (controller, servicios, vistas, modelo, migración de reversa) porque la empresa denegó el cambio de usar esas salas Zoom. Si el servidor real llegó a tener `ZOOM_ACCOUNT_ID`/`ZOOM_CLIENT_ID`/`ZOOM_CLIENT_SECRET` en su `.env`, ya no hacen nada (ninguna variable `Zoom__*` sigue mapeada en `docker-compose.yml`) — se pueden borrar esas líneas del `.env` la próxima vez que se edite, no es urgente.
 
 ## 6. Problemas ya resueltos (para no volver a perder tiempo en ellos)
 

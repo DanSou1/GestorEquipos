@@ -51,12 +51,6 @@ builder.Services.AddScoped<ITipoCasoService, TipoCasoService>();
 builder.Services.AddScoped<ICasoTIService, CasoTIService>();
 builder.Services.AddScoped<IFileStorageService, LocalFileStorageService>();
 builder.Services.AddScoped<ICitaTIService, CitaTIService>();
-builder.Services.AddSingleton<ZoomTokenProvider>();
-builder.Services.AddHttpClient<IZoomMeetingClient, ZoomMeetingClient>(client =>
-{
-    client.BaseAddress = new Uri("https://api.zoom.us/v2/");
-});
-builder.Services.AddScoped<ISalaVirtualService, SalaVirtualService>();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>

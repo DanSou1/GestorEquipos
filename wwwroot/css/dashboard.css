@@ -622,12 +622,6 @@ html.sidebar-mobile-open .app-sidebar-backdrop {
   overflow-y: hidden;
 }
 
-/* Calendario de Sala Virtual (FullCalendar) — mismo criterio que .app-table de arriba: scroll
-   horizontal dentro de la tarjeta en pantallas angostas en vez de romper el layout. */
-.app-card--calendar-wrap {
-  overflow-x: auto;
-}
-
 /* UX-01: the sidebar was a fixed 240px column with no narrow-screen handling, leaving very
    little room for forms/tables on a phone and risking page-wide horizontal scroll. Below this
    breakpoint it's an off-canvas panel hidden by default (position: fixed takes it out of the

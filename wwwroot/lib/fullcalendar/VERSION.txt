@@ -1,4 +1,0 @@
-FullCalendar v6.1.15 (MIT license, ver LICENSE.md)
-Vendorizado a mano (sin npm/libman), igual criterio que bootstrap/chartjs/jquery.
-- index.global.min.js: bundle estándar (core+daygrid+timegrid+list+interaction), de https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js
-- es.global.min.js: locale español, de https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.15/locales/es.global.min.js

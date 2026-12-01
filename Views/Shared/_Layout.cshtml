@@ -182,15 +182,6 @@
                         </a>
                     </li>
                 }
-                @if (isColaborador || User.IsInRole("Auditor"))
-                {
-                    <li>
-                        <a class="app-sidebar__nav-link @(IsActive("SalaVirtual") ? "active" : "")" asp-area="" asp-controller="SalaVirtual" asp-action="Index" title="Sala Virtual">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="M16 10l6-3v10l-6-3" /></svg>
-                            <span class="app-sidebar__nav-label">Sala Virtual</span>
-                        </a>
-                    </li>
-                }
                 @if (isAdminOrTecnico)
                 {
                     <li class="app-sidebar__nav-group @(usuariosGroupExpanded ? "is-expanded" : "")" data-nav-group="usuarios">

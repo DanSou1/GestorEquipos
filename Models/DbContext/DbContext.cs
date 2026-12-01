@@ -38,7 +38,6 @@ public class MyDbContext : DbContext
     public DbSet<CasoTI> CasosTI { get; set; }
     public DbSet<UserSavedSignature> UserSavedSignatures { get; set; }
     public DbSet<CitaTI> CitasTI { get; set; }
-    public DbSet<SalaVirtualReserva> SalaVirtualReservas { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -77,7 +76,6 @@ public class MyDbContext : DbContext
         modelBuilder.Entity<CasoTI>().ToTable("CasoTI");
         modelBuilder.Entity<UserSavedSignature>().ToTable("UserSavedSignature");
         modelBuilder.Entity<CitaTI>().ToTable("CitaTI");
-        modelBuilder.Entity<SalaVirtualReserva>().ToTable("SalaVirtualReserva");
 
         modelBuilder.Entity<Users>()
             .HasIndex(u => u.Email)
@@ -380,12 +378,6 @@ public class MyDbContext : DbContext
             .HasOne(c => c.CreatedByUserSystem)
             .WithMany()
             .HasForeignKey(c => c.CreatedByUserSystemId)
-            .OnDelete(DeleteBehavior.Restrict);
-
-        modelBuilder.Entity<SalaVirtualReserva>()
-            .HasOne(r => r.CreatedByUsers)
-            .WithMany()
-            .HasForeignKey(r => r.CreatedByUsersId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }
