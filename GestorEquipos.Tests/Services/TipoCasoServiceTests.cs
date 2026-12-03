@@ -1,3 +1,4 @@
+using System.Linq;
 using Gestor_Equipos.Services.Implementations;
 using GestorEquipos.Models;
 using GestorEquipos.Models.ViewModels.TipoCaso;
@@ -199,6 +200,31 @@ namespace GestorEquipos.Tests.Services
             await service.DeleteAsync(typeId, adminId, "AdminPass1!");
 
             Assert.Null(await service.GetByIdAsync(typeId));
+        }
+
+        [Fact]
+        public void CatalogoExpandido_TieneExactamente23CategoriasUnicasYNoVacias()
+        {
+            var categorias = GestorEquipos.Migrations.AddCasoTITipoCasoCatalogoExpandido.NuevasCategorias;
+
+            Assert.Equal(23, categorias.Length);
+            Assert.All(categorias, nombre => Assert.False(string.IsNullOrWhiteSpace(nombre)));
+            Assert.Equal(categorias.Length, categorias.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.All(categorias, nombre => Assert.True(nombre.Length <= 100));
+        }
+
+        [Fact]
+        public async Task CreateAsync_AcceptsEachCatalogoExpandidoCategoria_WithoutDuplicateCollision()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var service = CreateService(db);
+
+            foreach (var nombre in GestorEquipos.Migrations.AddCasoTITipoCasoCatalogoExpandido.NuevasCategorias)
+            {
+                var id = await service.CreateAsync(new TipoCasoCreateViewModel { Nombre = nombre });
+                var created = await service.GetByIdAsync(id);
+                Assert.Equal(nombre, created!.Nombre);
+            }
         }
     }
 }

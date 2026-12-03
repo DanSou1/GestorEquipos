@@ -119,6 +119,12 @@ server {
     ssl_certificate /etc/nginx/ssl/selfsigned.crt;
     ssl_certificate_key /etc/nginx/ssl/selfsigned.key;
 
+    # Sin esto, Nginx usa su default de 1 MB y corta con 413 "Request Entity Too Large"
+    # cualquier subida de foto más grande (p.ej. desde la cámara de un celular, módulo Casos
+    # TI) ANTES de que la request llegue a Kestrel — el límite propio de la app
+    # ([RequestSizeLimit(10_000_000)] en CasoTIController.Create) nunca llega a aplicarse.
+    client_max_body_size 10m;
+
     location / {
         proxy_pass http://127.0.0.1:8081;
         proxy_set_header Host $http_host;
@@ -197,7 +203,7 @@ docker run --rm -v gestorequipos_fotos:/data busybox chown -R 1000:1000 /data
 ```
 Este volumen (con su nombre actual `fotos`) nunca se ha desplegado al servidor real — no hace falta migrar datos ni un volumen preexistente, es un volumen nuevo desde cero en el primer despliegue que incluya esta feature.
 
-Solo el nombre de archivo + content-type (y, para la foto de "novedad", una breve descripción de texto) se guardan en la base de datos — en `CasoTI.FotoFileName`/`FotoContentType`, y desde que se agregó soporte para equipos/periféricos, también en `Desktop`, `Peripheral`, `Asignation` y `PeripheralAssignment` (`FotoFileName`/`FotoContentType`/`FotoNovedadFileName`/`FotoNovedadContentType`/`NovedadDescripcion`). Los bytes nunca están en la base de datos.
+Solo el nombre de archivo + content-type (y, para la foto de "novedad", una breve descripción de texto) se guardan en la base de datos para `Desktop`, `Peripheral`, `Asignation` y `PeripheralAssignment` (`FotoFileName`/`FotoContentType`/`FotoNovedadFileName`/`FotoNovedadContentType`/`NovedadDescripcion`) — los bytes viven en disco, nunca en la BD. **`CasoTI` es la excepción deliberada**: su foto se guarda codificada en base64 directo en la columna `FotoBase64` (+ `FotoContentType`), sin pasar por `IFileStorageService` ni por el volumen `fotos` — ver sección 6, error 413.
 
 ### 5.2. Sala Virtual (Zoom) — módulo eliminado
 
@@ -211,4 +217,8 @@ Hubo un módulo "Sala Virtual" que creaba/cancelaba reuniones en 2 cuentas Zoom 
   ```
 - **Login redirige a `http://` sin el puerto `:8084` y cae en un 404 de otro servidor:** ver sección 3.3 (`$host` vs `$http_host`) y sección 3.2 (`ForwardedHeaders__KnownProxies`).
 - **No se puede recrear a alguien dado de baja con el mismo correo:** resuelto en el código (`UserAdminService.CreateAccountAsync` reactiva en vez de rechazar si la persona existente está inactiva) — no es un problema de infraestructura, ver el historial de commits.
+- **Error 413 "Request Entity Too Large" al crear un Caso TI con foto (sobre todo desde el rol Colaborador, con fotos de cámara de celular):** Nginx corta la request con su límite por defecto de 1 MB (`client_max_body_size`) antes de que llegue a Kestrel — el `[RequestSizeLimit(10_000_000)]` de `CasoTIController.Create` nunca llega a evaluarse. Se arregló agregando `client_max_body_size 10m;` al `server {}` de la sección 3.3; si el 413 vuelve a aparecer tras recrear el `server{}` de Nginx desde cero, revisar que esa línea siga ahí. Aplicar con:
+  ```
+  sudo nginx -t && sudo systemctl reload nginx
+  ```
 - **"Sala Virtual" muestra un horario como ocupado/disponible con unos segundos de retraso tras crear o cancelar una reunión:** no es un bug — el endpoint de Zoom `GET /users/{email}/meetings?type=upcoming` (usado para calcular disponibilidad) tiene unos segundos de latencia de propagación después de crear/borrar una reunión. El endpoint `GET /meetings/{id}` (usado para la sincronización que detecta si alguien borró una reunión directo en Zoom) es inmediato y no tiene este problema. No afecta la integridad de la reserva — la defensa real contra doble-reserva es la transacción `Serializable` + el chequeo contra la propia base de datos, el chequeo en vivo contra Zoom es una capa adicional, no la única.

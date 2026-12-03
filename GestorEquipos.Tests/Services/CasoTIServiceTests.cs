@@ -13,32 +13,6 @@ namespace GestorEquipos.Tests.Services
 {
     public class CasoTIServiceTests
     {
-        private class FakeFileStorageService : IFileStorageService
-        {
-            public Dictionary<string, byte[]> Saved { get; } = new();
-            public bool ThrowOnDelete { get; set; }
-
-            public Task<string> SaveAsync(byte[] content, string fileExtension, CancellationToken ct = default)
-            {
-                var fileName = $"{Guid.NewGuid():N}{fileExtension}";
-                Saved[fileName] = content;
-                return Task.FromResult(fileName);
-            }
-
-            public Task<byte[]?> ReadAsync(string fileName, CancellationToken ct = default) =>
-                Task.FromResult(Saved.TryGetValue(fileName, out var bytes) ? bytes : null);
-
-            public Task<bool> DeleteAsync(string fileName, CancellationToken ct = default)
-            {
-                if (ThrowOnDelete)
-                {
-                    throw new InvalidOperationException("Storage falló (simulado).");
-                }
-
-                return Task.FromResult(Saved.Remove(fileName));
-            }
-        }
-
         private class FakeFormFile : Microsoft.AspNetCore.Http.IFormFile
         {
             private readonly byte[] _content;
@@ -75,8 +49,8 @@ namespace GestorEquipos.Tests.Services
             return data.ToArray();
         }
 
-        private static CasoTIService CreateService(MyDbContext db, RecordingEmailService? emailService = null, FakeFileStorageService? fileStorage = null) =>
-            new(db, emailService ?? new RecordingEmailService(), fileStorage ?? new FakeFileStorageService(), NullLogger<CasoTIService>.Instance);
+        private static CasoTIService CreateService(MyDbContext db, RecordingEmailService? emailService = null) =>
+            new(db, emailService ?? new RecordingEmailService(), NullLogger<CasoTIService>.Instance);
 
         private static int SeedTipoCaso(MyDbContext db, string nombre = "Soporte de impresora")
         {
@@ -214,18 +188,17 @@ namespace GestorEquipos.Tests.Services
             var id = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
 
             var caso = await db.CasosTI.SingleAsync(c => c.Id == id);
-            Assert.Null(caso.FotoFileName);
+            Assert.Null(caso.FotoBase64);
             Assert.Null(caso.FotoContentType);
         }
 
         [Fact]
-        public async Task CreateAsync_WithValidFoto_SavesProcessedBytesAndSetsFileNameAndContentType()
+        public async Task CreateAsync_WithValidFoto_SavesProcessedBytesAsBase64AndSetsContentType()
         {
             using var db = TestHelpers.CreateDbContext();
             var persona = SeedPersonaAtendida(db, "Persona1");
             var tipoCasoId = SeedTipoCaso(db);
-            var fileStorage = new FakeFileStorageService();
-            var service = CreateService(db, fileStorage: fileStorage);
+            var service = CreateService(db);
 
             var vm = NewVm(persona.Id, tipoCasoId);
             vm.Foto = new FakeFormFile(CreateTestJpegBytes());
@@ -233,26 +206,49 @@ namespace GestorEquipos.Tests.Services
             var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
 
             var caso = await db.CasosTI.SingleAsync(c => c.Id == id);
-            Assert.NotNull(caso.FotoFileName);
+            Assert.NotNull(caso.FotoBase64);
             Assert.Equal("image/jpeg", caso.FotoContentType);
-            Assert.True(fileStorage.Saved.ContainsKey(caso.FotoFileName!));
+            // Decodifica sin error y produce bytes reales — confirma el round-trip Base64, no
+            // solo que el campo quedó no-nulo.
+            var decoded = Convert.FromBase64String(caso.FotoBase64!);
+            Assert.NotEmpty(decoded);
         }
 
         [Fact]
-        public async Task CreateAsync_WithFotoTooLarge_ThrowsAndDoesNotCallFileStorage()
+        public async Task CreateAsync_WithValidFoto_ResizesToAtMost200Px()
         {
             using var db = TestHelpers.CreateDbContext();
             var persona = SeedPersonaAtendida(db, "Persona1");
             var tipoCasoId = SeedTipoCaso(db);
-            var fileStorage = new FakeFileStorageService();
-            var service = CreateService(db, fileStorage: fileStorage);
+            var service = CreateService(db);
 
             var vm = NewVm(persona.Id, tipoCasoId);
-            vm.Foto = new FakeFormFile(new byte[PhotoProcessor.MaxUploadBytes + 1]);
+            vm.Foto = new FakeFormFile(CreateTestJpegBytes(width: 1000, height: 600));
 
-            await Assert.ThrowsAsync<InvalidOperationException>(
+            var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var caso = await db.CasosTI.SingleAsync(c => c.Id == id);
+            using var decodedBitmap = SkiaSharp.SKBitmap.Decode(Convert.FromBase64String(caso.FotoBase64!));
+            Assert.NotNull(decodedBitmap);
+            Assert.True(decodedBitmap!.Width <= 200);
+            Assert.True(decodedBitmap.Height <= 200);
+        }
+
+        [Fact]
+        public async Task CreateAsync_WithFotoTooLarge_ThrowsAndDoesNotPersistCaso()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.Foto = new FakeFormFile(new byte[CasoTIService.MaxFotoUploadBytes + 1]);
+
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(
                 () => service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName));
-            Assert.Empty(fileStorage.Saved);
+            Assert.Equal("La foto no debe superar los 2 MB.", ex.Message);
+            Assert.Empty(db.CasosTI);
         }
 
         [Fact]
@@ -277,8 +273,7 @@ namespace GestorEquipos.Tests.Services
             using var db = TestHelpers.CreateDbContext();
             var persona = SeedPersonaAtendida(db, "Persona1");
             var tipoCasoId = SeedTipoCaso(db);
-            var fileStorage = new FakeFileStorageService();
-            var service = CreateService(db, fileStorage: fileStorage);
+            var service = CreateService(db);
             var vm = NewVm(persona.Id, tipoCasoId);
             vm.Foto = new FakeFormFile(CreateTestJpegBytes());
             var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
@@ -296,8 +291,7 @@ namespace GestorEquipos.Tests.Services
             var persona = SeedPersonaAtendida(db, "Persona1");
             var otraPersona = SeedPersonaAtendida(db, "Persona2");
             var tipoCasoId = SeedTipoCaso(db);
-            var fileStorage = new FakeFileStorageService();
-            var service = CreateService(db, fileStorage: fileStorage);
+            var service = CreateService(db);
             var vm = NewVm(persona.Id, tipoCasoId);
             vm.Foto = new FakeFormFile(CreateTestJpegBytes());
             var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
@@ -328,8 +322,7 @@ namespace GestorEquipos.Tests.Services
             var persona = SeedPersonaAtendida(db, "Persona1");
             var (tecnicoId, tecnicoPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
             var tipoCasoId = SeedTipoCaso(db);
-            var fileStorage = new FakeFileStorageService();
-            var service = CreateService(db, fileStorage: fileStorage);
+            var service = CreateService(db);
             var vm = NewVm(persona.Id, tipoCasoId);
             vm.Foto = new FakeFormFile(CreateTestJpegBytes());
             var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
@@ -346,8 +339,7 @@ namespace GestorEquipos.Tests.Services
             var persona = SeedPersonaAtendida(db, "Persona1");
             var (auditorId, auditorPersona) = SeedTecnico(db, "aud1", AuthBootstrapper.AuditorRoleName);
             var tipoCasoId = SeedTipoCaso(db);
-            var fileStorage = new FakeFileStorageService();
-            var service = CreateService(db, fileStorage: fileStorage);
+            var service = CreateService(db);
             var vm = NewVm(persona.Id, tipoCasoId);
             vm.Foto = new FakeFormFile(CreateTestJpegBytes());
             var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
@@ -364,34 +356,18 @@ namespace GestorEquipos.Tests.Services
         }
 
         [Fact]
-        public async Task DeleteAsync_WithFoto_AlsoDeletesFromFileStorage()
+        public async Task DeleteAsync_WithFoto_RemovesCasoRowEntirely()
         {
+            // La foto vive en base64 dentro de la misma fila (CasoTI.FotoBase64) — borrar el caso
+            // ya se lleva la foto consigo, sin ningún archivo externo que limpiar aparte.
             using var db = TestHelpers.CreateDbContext();
             var persona = SeedPersonaAtendida(db, "Persona1");
             var tipoCasoId = SeedTipoCaso(db);
-            var fileStorage = new FakeFileStorageService();
-            var service = CreateService(db, fileStorage: fileStorage);
+            var service = CreateService(db);
             var vm = NewVm(persona.Id, tipoCasoId);
             vm.Foto = new FakeFormFile(CreateTestJpegBytes());
             var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
-            Assert.NotEmpty(fileStorage.Saved);
-
-            await service.DeleteAsync(id, persona.Id);
-
-            Assert.Empty(fileStorage.Saved);
-        }
-
-        [Fact]
-        public async Task DeleteAsync_WithFoto_FileStorageThrows_StillDeletesDbRow()
-        {
-            using var db = TestHelpers.CreateDbContext();
-            var persona = SeedPersonaAtendida(db, "Persona1");
-            var tipoCasoId = SeedTipoCaso(db);
-            var fileStorage = new FakeFileStorageService { ThrowOnDelete = true };
-            var service = CreateService(db, fileStorage: fileStorage);
-            var vm = NewVm(persona.Id, tipoCasoId);
-            vm.Foto = new FakeFormFile(CreateTestJpegBytes());
-            var id = await service.CreateAsync(vm, 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+            Assert.NotNull((await db.CasosTI.SingleAsync(c => c.Id == id)).FotoBase64);
 
             await service.DeleteAsync(id, persona.Id);
 
@@ -850,6 +826,258 @@ namespace GestorEquipos.Tests.Services
             Assert.Equal("Excelente", caso.RatingComment);
         }
 
+        [Fact]
+        public async Task TakeAsync_HappyPath_AssignsTecnicoAndMovesToEnProgreso()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var emailService = new RecordingEmailService();
+            var service = CreateService(db, emailService);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            emailService.Sent.Clear(); // Descarta el correo de aviso de CreateAsync a los técnicos.
+
+            await service.TakeAsync(casoId, tecId, AuthBootstrapper.TecnicoSistemasRoleName, caseId => $"https://x/{caseId}");
+
+            var caso = await db.CasosTI.SingleAsync(c => c.Id == casoId);
+            Assert.Equal(CasoTIEstado.EnProgreso, caso.Estado);
+            Assert.Equal(tecId, caso.TecnicoUserSystemId);
+            Assert.Single(emailService.Sent);
+            Assert.Equal(persona.Email, emailService.Sent[0].ToEmail);
+        }
+
+        [Fact]
+        public async Task TakeAsync_ThrowsWhenCaseAlreadyTaken()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tec1Id, tec1Persona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var (tec2Id, _) = SeedTecnico(db, "tec2", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tec1Id, tec1Persona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            await service.TakeAsync(casoId, tec1Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.TakeAsync(casoId, tec2Id, AuthBootstrapper.TecnicoSistemasRoleName));
+        }
+
+        [Fact]
+        public async Task TakeAsync_ThrowsWhenCaseAlreadyResuelto()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            await service.ResolveAsync(casoId, "Resuelto", tecId, AuthBootstrapper.TecnicoSistemasRoleName, token => $"https://x/{token}");
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.TakeAsync(casoId, tecId, AuthBootstrapper.TecnicoSistemasRoleName));
+        }
+
+        [Fact]
+        public async Task TakeAsync_ThrowsWhenActorIsColaborador()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (colabId, colabPersona) = SeedTecnico(db, "colab1", AuthBootstrapper.ColaboradorRoleName);
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(colabPersona.Id, tipoCasoId), colabId, colabPersona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.TakeAsync(casoId, colabId, AuthBootstrapper.ColaboradorRoleName));
+        }
+
+        [Fact]
+        public async Task ResolveAsync_AllowsResolvingDirectlyFromAbierto()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            await service.ResolveAsync(casoId, "Resuelto directo", tecId, AuthBootstrapper.TecnicoSistemasRoleName, token => $"https://x/{token}");
+
+            Assert.Equal(CasoTIEstado.Resuelto, (await db.CasosTI.SingleAsync(c => c.Id == casoId)).Estado);
+        }
+
+        [Fact]
+        public async Task ResolveAsync_AllowsResolvingFromEnProgreso()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            await service.TakeAsync(casoId, tecId, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            await service.ResolveAsync(casoId, "Resuelto desde en progreso", tecId, AuthBootstrapper.TecnicoSistemasRoleName, token => $"https://x/{token}");
+
+            Assert.Equal(CasoTIEstado.Resuelto, (await db.CasosTI.SingleAsync(c => c.Id == casoId)).Estado);
+        }
+
+        [Fact]
+        public async Task ResolveAsync_ThrowsWhenAlreadyResuelto()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            await service.ResolveAsync(casoId, "Resuelto", tecId, AuthBootstrapper.TecnicoSistemasRoleName, token => $"https://x/{token}");
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.ResolveAsync(casoId, "Otra vez", tecId, AuthBootstrapper.TecnicoSistemasRoleName, token => $"https://x/{token}"));
+        }
+
+        [Fact]
+        public async Task AddUpdateAsync_PostedByTecnico_NotifiesColaborador()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var emailService = new RecordingEmailService();
+            var service = CreateService(db, emailService);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            await service.TakeAsync(casoId, tecId, AuthBootstrapper.TecnicoSistemasRoleName);
+            emailService.Sent.Clear();
+
+            await service.AddUpdateAsync(casoId, "Reiniciando el equipo, en proceso.", tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            var update = Assert.Single(await db.CasoTIUpdates.Where(u => u.CasoTIId == casoId).ToListAsync());
+            Assert.Equal(tecId, update.AuthorUserSystemId);
+            Assert.Equal("Reiniciando el equipo, en proceso.", update.Mensaje);
+            Assert.Single(emailService.Sent);
+            Assert.Equal(persona.Email, emailService.Sent[0].ToEmail);
+        }
+
+        [Fact]
+        public async Task AddUpdateAsync_PostedByOwningColaborador_NotifiesAssignedTecnico()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var (colabId, colabPersona) = SeedTecnico(db, "colab1", AuthBootstrapper.ColaboradorRoleName);
+            var tipoCasoId = SeedTipoCaso(db);
+            var emailService = new RecordingEmailService();
+            var service = CreateService(db, emailService);
+            var casoId = await service.CreateAsync(NewVm(colabPersona.Id, tipoCasoId), colabId, colabPersona.Id, AuthBootstrapper.ColaboradorRoleName);
+            await service.TakeAsync(casoId, tecId, AuthBootstrapper.TecnicoSistemasRoleName);
+            emailService.Sent.Clear();
+
+            await service.AddUpdateAsync(casoId, "¿Ya hay avance?", colabId, colabPersona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            Assert.Single(emailService.Sent);
+            Assert.Equal(tecPersona.Email, emailService.Sent[0].ToEmail);
+        }
+
+        [Fact]
+        public async Task AddUpdateAsync_PostedByColaboradorBeforeAssignment_DoesNotThrowAndSkipsEmail()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (colabId, colabPersona) = SeedTecnico(db, "colab1", AuthBootstrapper.ColaboradorRoleName);
+            var tipoCasoId = SeedTipoCaso(db);
+            var emailService = new RecordingEmailService();
+            var service = CreateService(db, emailService);
+            var casoId = await service.CreateAsync(NewVm(colabPersona.Id, tipoCasoId), colabId, colabPersona.Id, AuthBootstrapper.ColaboradorRoleName);
+            emailService.Sent.Clear();
+
+            await service.AddUpdateAsync(casoId, "Sigo esperando respuesta.", colabId, colabPersona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            Assert.Single(await db.CasoTIUpdates.Where(u => u.CasoTIId == casoId).ToListAsync());
+            Assert.Empty(emailService.Sent);
+        }
+
+        [Fact]
+        public async Task AddUpdateAsync_ThrowsWhenPostedByUnrelatedColaborador()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var (otherColabId, otherColabPersona) = SeedTecnico(db, "colab2", AuthBootstrapper.ColaboradorRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.AddUpdateAsync(casoId, "Intento ajeno", otherColabId, otherColabPersona.Id, AuthBootstrapper.ColaboradorRoleName));
+        }
+
+        [Fact]
+        public async Task AddUpdateAsync_ThrowsWhenCaseAlreadyResuelto()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            await service.ResolveAsync(casoId, "Resuelto", tecId, AuthBootstrapper.TecnicoSistemasRoleName, token => $"https://x/{token}");
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.AddUpdateAsync(casoId, "Tarde", tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName));
+        }
+
+        [Fact]
+        public async Task AddUpdateAsync_ThrowsWhenMensajeIsBlank()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.AddUpdateAsync(casoId, "   ", tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName));
+        }
+
+        [Fact]
+        public async Task GetDetailAsync_ReflectsTakenCaseFlagsAndUpdatesInOrder()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            var beforeTake = await service.GetDetailAsync(casoId, tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            Assert.True(beforeTake!.CanTake);
+            Assert.True(beforeTake.CanResolve); // Abierto también permite resolver directo, sin pasar por "Tomar caso".
+
+            await service.TakeAsync(casoId, tecId, AuthBootstrapper.TecnicoSistemasRoleName);
+            await service.AddUpdateAsync(casoId, "Primer avance", tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            await service.AddUpdateAsync(casoId, "Segundo avance", tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            var afterTake = await service.GetDetailAsync(casoId, tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            Assert.False(afterTake!.CanTake);
+            Assert.True(afterTake.CanResolve);
+            Assert.True(afterTake.CanAddUpdate);
+            Assert.Equal(2, afterTake.Updates.Count);
+            Assert.Equal("Primer avance", afterTake.Updates[0].Mensaje);
+            Assert.Equal("Segundo avance", afterTake.Updates[1].Mensaje);
+        }
+
+        [Fact]
+        public async Task GetDetailAsync_Colaborador_CanAddUpdateOnOwnCaseButNotOnOthers()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (colab1Id, colab1Persona) = SeedTecnico(db, "colab1", AuthBootstrapper.ColaboradorRoleName);
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var casoId = await service.CreateAsync(NewVm(colab1Persona.Id, tipoCasoId), colab1Id, colab1Persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var detail = await service.GetDetailAsync(casoId, colab1Id, colab1Persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            Assert.True(detail!.CanAddUpdate);
+            Assert.False(detail.CanTake);
+        }
+
         // CreateAsync ya no acepta una fecha del cliente (siempre usa "hoy") — para los tests de
         // GetStatsAsync, que necesitan fechas específicas para probar agrupaciones por
         // semana/mes/año, este helper inserta el caso directo vía EF en vez de pasar por el
@@ -1015,7 +1243,10 @@ namespace GestorEquipos.Tests.Services
             var tipoSinResueltos = SeedTipoCaso(db, "Soporte excel");
             var service = CreateService(db);
 
-            var baseFecha = new DateTime(2026, 1, 5, 9, 0, 0, DateTimeKind.Utc);
+            // 2026-01-05 es lunes; 14:00 UTC = 9:00am hora de Bogotá (UTC-5), dentro del horario
+            // hábil y antes del almuerzo (12:30-13:30), así los minutos hábiles coinciden con los
+            // minutos de reloj para este caso puntual.
+            var baseFecha = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc);
             await SeedResolvedCasoAsync(db, tecId, persona.Id, tipoConResueltos, baseFecha, baseFecha.AddMinutes(30));
             await SeedResolvedCasoAsync(db, tecId, persona.Id, tipoConResueltos, baseFecha, baseFecha.AddMinutes(90));
             await CreateCasoOnDateAsync(db, service, tecId, tecPersona.Id, persona.Id, tipoSinResueltos, DateOnly.FromDateTime(baseFecha));
@@ -1029,6 +1260,30 @@ namespace GestorEquipos.Tests.Services
         }
 
         [Fact]
+        public async Task GetStatsAsync_PieChart_AverageResolutionTime_UsesBusinessHoursNotWallClock()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            // Abierto viernes 2026-01-02 18:00 hora de Bogotá (23:00 UTC, fuera de horario) y
+            // resuelto el lunes 2026-01-05 09:00 hora de Bogotá (14:00 UTC). En reloj de pared
+            // serían ~63 horas, pero en horas hábiles son solo 60 minutos (8:00-9:00 del lunes) —
+            // exactamente lo que valida que GetStatsAsync ya no usa resta de reloj.
+            var creadoUtc = new DateTime(2026, 1, 2, 23, 0, 0, DateTimeKind.Utc);
+            var resueltoUtc = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc);
+            await SeedResolvedCasoAsync(db, tecId, persona.Id, tipoCasoId, creadoUtc, resueltoUtc);
+
+            var stats = await service.GetStatsAsync(tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName, null, CasoTIGranularidad.DiaSemana, null, null);
+
+            var tipoNombre = (await db.TiposCaso.SingleAsync(t => t.Id == tipoCasoId)).Nombre;
+            var index = stats.PieChart.Labels.IndexOf(tipoNombre);
+            Assert.Equal("1h 0m", stats.PieAvgResolutionLabels[index]);
+        }
+
+        [Fact]
         public async Task GetRatingsAsync_ComputesAverageResolutionTimePerTecnico()
         {
             using var db = TestHelpers.CreateDbContext();
@@ -1038,7 +1293,9 @@ namespace GestorEquipos.Tests.Services
             var tipoCasoId = SeedTipoCaso(db);
             var service = CreateService(db);
 
-            var baseFecha = new DateTime(2026, 1, 5, 9, 0, 0, DateTimeKind.Utc);
+            // 2026-01-05 es lunes; 14:00 UTC = 9:00am hora de Bogotá, dentro del horario hábil y
+            // antes del almuerzo, así los minutos hábiles coinciden con los minutos de reloj.
+            var baseFecha = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc);
             await SeedResolvedCasoAsync(db, tec1Id, persona.Id, tipoCasoId, baseFecha, baseFecha.AddMinutes(10));
             await SeedResolvedCasoAsync(db, tec2Id, persona.Id, tipoCasoId, baseFecha, baseFecha.AddMinutes(120));
 
@@ -1050,6 +1307,28 @@ namespace GestorEquipos.Tests.Services
             Assert.Equal("10 min", tec1Resumen.TiempoPromedioResolucionLabel);
             Assert.Equal(120, tec2Resumen.TiempoPromedioResolucionMinutos);
             Assert.Equal("2h 0m", tec2Resumen.TiempoPromedioResolucionLabel);
+        }
+
+        [Fact]
+        public async Task GetRatingsAsync_AverageResolutionTime_UsesBusinessHoursNotWallClock()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, _) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            // Mismo caso frontera viernes-noche -> lunes-mañana que en GetStatsAsync: en horas
+            // hábiles son 60 minutos, no las ~63 horas de reloj.
+            var creadoUtc = new DateTime(2026, 1, 2, 23, 0, 0, DateTimeKind.Utc);
+            var resueltoUtc = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc);
+            await SeedResolvedCasoAsync(db, tecId, persona.Id, tipoCasoId, creadoUtc, resueltoUtc);
+
+            var ratings = await service.GetRatingsAsync(tecId, 0, AuthBootstrapper.TecnicoSistemasRoleName, null);
+
+            var resumen = ratings.Resumen.Single(r => r.TecnicoUserSystemId == tecId);
+            Assert.Equal(60, resumen.TiempoPromedioResolucionMinutos);
+            Assert.Equal("1h 0m", resumen.TiempoPromedioResolucionLabel);
         }
 
         [Fact]

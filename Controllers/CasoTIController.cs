@@ -48,7 +48,11 @@ namespace Gestor_Equipos.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [RequestSizeLimit(10_000_000)]
+        // Margen por encima de CasoTIService.MaxFotoUploadBytes (2 MB): esto es la defensa bruta
+        // contra bodies absurdamente grandes, no la regla de negocio — esa vive en el servicio,
+        // con su propio mensaje amigable. El margen evita rechazar por overhead de multipart/
+        // otros campos de texto una foto que sí cumple el límite real de 2 MB.
+        [RequestSizeLimit(3_000_000)]
         public async Task<IActionResult> Create(CasoTICreateViewModel vm)
         {
             if (!ModelState.IsValid)
@@ -127,6 +131,49 @@ namespace Gestor_Equipos.Controllers
                     GetCurrentRole(),
                     token => Url.Action("Index", "CasoTIRating", new { token }, Request.Scheme)!,
                     HttpContext.RequestAborted);
+            }
+            catch (InvalidOperationException ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        [Authorize(Roles = AuthBootstrapper.AdminOrTecnicoRoles)]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Take(int id)
+        {
+            try
+            {
+                await _casoTIService.TakeAsync(
+                    id, GetCurrentUserSystemId(), GetCurrentRole(),
+                    caseId => Url.Action("Details", "CasoTI", new { id = caseId }, Request.Scheme)!,
+                    HttpContext.RequestAborted);
+                TempData["Success"] = "Tomaste este caso.";
+            }
+            catch (InvalidOperationException ex)
+            {
+                TempData["Error"] = ex.Message;
+            }
+
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // Bare [Authorize]: el servicio valida el permiso real (Admin/Técnico o el Colaborador
+        // dueño del caso), igual criterio que Delete.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AddUpdate(int id, string mensaje)
+        {
+            try
+            {
+                await _casoTIService.AddUpdateAsync(
+                    id, mensaje, GetCurrentUserSystemId(), GetCurrentUsersId(), GetCurrentRole(),
+                    caseId => Url.Action("Details", "CasoTI", new { id = caseId }, Request.Scheme)!,
+                    HttpContext.RequestAborted);
+                TempData["Success"] = "Actualización agregada.";
             }
             catch (InvalidOperationException ex)
             {

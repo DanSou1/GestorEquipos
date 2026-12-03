@@ -45,8 +45,18 @@
 
     <div class="mb-3">
         <label asp-for="Foto" class="form-label">Foto (opcional)</label>
-        <input asp-for="Foto" type="file" accept="image/*" class="form-control" />
+        <div class="form-text mt-0 mb-1">Máximo 1 foto, hasta 2 MB.</div>
+        <input asp-for="Foto" type="file" accept="image/*" class="form-control" id="fotoInput" data-max-bytes="2097152" />
         <span asp-validation-for="Foto" class="text-danger"></span>
+        <div id="fotoErrorWrapper" class="mt-2 d-none">
+            <span class="text-danger" id="fotoErrorMensaje"></span>
+        </div>
+        <div id="fotoSeleccionadaWrapper" class="mt-2 d-none">
+            <span class="badge bg-light text-dark border d-inline-flex align-items-center gap-2 px-2 py-1">
+                <span id="fotoSeleccionadaNombre"></span>
+                <button type="button" id="fotoQuitarBtn" class="btn-close" aria-label="Quitar foto" style="font-size: 0.6rem;"></button>
+            </span>
+        </div>
     </div>
 
     <button type="submit" class="btn btn-primary">Guardar</button>
@@ -55,4 +65,5 @@
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/casoti-foto-clear.js" asp-append-version="true"></script>
 }

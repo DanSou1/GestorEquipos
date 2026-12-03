@@ -6,7 +6,11 @@ namespace GestorEquipos.Models
     public enum CasoTIEstado
     {
         Abierto = 0,
-        Resuelto = 1
+        Resuelto = 1,
+        // Se asigna con la acción explícita "Tomar caso" (CasoTIService.TakeAsync), separada de
+        // postear una actualización — ver CasoTIUpdate. Agregado al final para no invalidar los
+        // valores Abierto/Resuelto ya guardados en BD.
+        EnProgreso = 2
     }
 
     // Caso de soporte TI atendido por un técnico. AreaSnapshot se copia de Users.Area?.Name
@@ -65,10 +69,13 @@ namespace GestorEquipos.Models
         [MaxLength(1000)]
         public string? RatingComment { get; set; }
 
-        // Solo el nombre de archivo generado y su content-type; los bytes viven en disco
-        // (IFileStorageService), nunca en la BD — ver CasoTIPhotoProcessor/LocalFileStorageService.
-        [MaxLength(100)]
-        public string? FotoFileName { get; set; }
+        // A diferencia de Desktop/Peripheral/Asignation/PeripheralAssignment (donde solo el
+        // nombre de archivo vive en BD y los bytes van a disco vía IFileStorageService), la foto
+        // de un CasoTI se guarda codificada en base64 directo en la fila: evita depender de un
+        // volumen de disco compartido/Nginx para este flujo puntual (ver DEPLOYMENT.md, error 413
+        // por client_max_body_size). PhotoProcessor ya comprime a JPEG <=1280px antes de
+        // codificar, así que el tamaño final en base64 se mantiene acotado.
+        public string? FotoBase64 { get; set; }
 
         [MaxLength(100)]
         public string? FotoContentType { get; set; }

@@ -45,7 +45,8 @@ namespace GestorEquipos.Models
 
         // Foto del estado físico al registrar el equipo en el inventario — siempre opcional,
         // nunca bloquea CreateAsync. Los bytes viven en disco (IFileStorageService), nunca en
-        // la BD, mismo criterio que CasoTI.FotoFileName.
+        // la BD, mismo criterio que Peripheral/Asignation/PeripheralAssignment (CasoTI es la
+        // excepción: su foto se guarda en base64 directo en la fila, ver CasoTI.FotoBase64).
         [MaxLength(100)]
         public string? FotoFileName { get; set; }
         [MaxLength(100)]

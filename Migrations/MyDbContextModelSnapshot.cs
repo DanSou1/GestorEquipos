@@ -189,11 +189,10 @@ namespace GestorEquipos.Migrations
                     b.Property<DateOnly>("Fecha")
                         .HasColumnType("date");
 
-                    b.Property<string>("FotoContentType")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+                    b.Property<string>("FotoBase64")
+                        .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("FotoFileName")
+                    b.Property<string>("FotoContentType")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
@@ -239,6 +238,37 @@ namespace GestorEquipos.Migrations
                     b.HasIndex("TipoCasoId");
 
                     b.ToTable("CasoTI", (string)null);
+                });
+
+            modelBuilder.Entity("GestorEquipos.Models.CasoTIUpdate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AuthorUserSystemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CasoTIId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Mensaje")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorUserSystemId");
+
+                    b.HasIndex("CasoTIId");
+
+                    b.ToTable("CasoTIUpdate", (string)null);
                 });
 
             modelBuilder.Entity("GestorEquipos.Models.CitaTI", b =>
@@ -1164,6 +1194,25 @@ namespace GestorEquipos.Migrations
                     b.Navigation("Tecnico");
 
                     b.Navigation("TipoCaso");
+                });
+
+            modelBuilder.Entity("GestorEquipos.Models.CasoTIUpdate", b =>
+                {
+                    b.HasOne("GestorEquipos.Models.UserSystem", "AuthorUserSystem")
+                        .WithMany()
+                        .HasForeignKey("AuthorUserSystemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GestorEquipos.Models.CasoTI", "CasoTI")
+                        .WithMany()
+                        .HasForeignKey("CasoTIId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AuthorUserSystem");
+
+                    b.Navigation("CasoTI");
                 });
 
             modelBuilder.Entity("GestorEquipos.Models.CitaTI", b =>

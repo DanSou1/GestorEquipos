@@ -38,6 +38,7 @@ public class MyDbContext : DbContext
     public DbSet<CasoTI> CasosTI { get; set; }
     public DbSet<UserSavedSignature> UserSavedSignatures { get; set; }
     public DbSet<CitaTI> CitasTI { get; set; }
+    public DbSet<CasoTIUpdate> CasoTIUpdates { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -76,6 +77,7 @@ public class MyDbContext : DbContext
         modelBuilder.Entity<CasoTI>().ToTable("CasoTI");
         modelBuilder.Entity<UserSavedSignature>().ToTable("UserSavedSignature");
         modelBuilder.Entity<CitaTI>().ToTable("CitaTI");
+        modelBuilder.Entity<CasoTIUpdate>().ToTable("CasoTIUpdate");
 
         modelBuilder.Entity<Users>()
             .HasIndex(u => u.Email)
@@ -358,6 +360,21 @@ public class MyDbContext : DbContext
             .WithMany(t => t.Casos)
             .HasForeignKey(c => c.TipoCasoId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<CasoTIUpdate>()
+            .HasOne(u => u.CasoTI)
+            .WithMany()
+            .HasForeignKey(u => u.CasoTIId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<CasoTIUpdate>()
+            .HasOne(u => u.AuthorUserSystem)
+            .WithMany()
+            .HasForeignKey(u => u.AuthorUserSystemId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<CasoTIUpdate>()
+            .HasIndex(u => u.CasoTIId);
 
         // Índice único filtrado: solo bloquea duplicados mientras Estado = Programada (0) —
         // cancelar libera el slot sin borrar la fila, mismo mecanismo que RatingToken único en

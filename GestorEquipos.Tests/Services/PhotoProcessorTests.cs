@@ -63,6 +63,21 @@ namespace GestorEquipos.Tests.Services
         }
 
         [Fact]
+        public void Process_WithCustomMaxDimension_ScalesDownToThatValueInsteadOfDefault()
+        {
+            // CasoTIService pasa 200 en vez del default 1280 — el resto de módulos
+            // (Desktop/Peripheral/...) no pasan nada y siguen usando 1280 sin cambios.
+            var bytes = CreateBitmapBytes(1000, 500, SKEncodedImageFormat.Jpeg);
+
+            var (processedBytes, _) = PhotoProcessor.Process(bytes, maxDimensionPx: 200);
+
+            using var resultBitmap = SKBitmap.Decode(processedBytes);
+            Assert.NotNull(resultBitmap);
+            Assert.Equal(200, resultBitmap!.Width);
+            Assert.Equal(100, resultBitmap.Height);
+        }
+
+        [Fact]
         public void Process_InvalidBytes_ThrowsInvalidOperationException()
         {
             var bytes = System.Text.Encoding.UTF8.GetBytes("no soy una imagen");

@@ -18,11 +18,19 @@ namespace GestorEquipos.Models.ViewModels.CasoTI
         public DateTime? ResolvedAtUtc { get; set; }
 
         // Calculado por el servicio según el rol de quien consulta — cualquier Admin/Técnico
-        // puede resolver cualquier caso Abierto (ver CasoTIService.GetDetailAsync).
+        // puede resolver cualquier caso Abierto o EnProgreso (ver CasoTIService.GetDetailAsync).
         public bool CanResolve { get; set; }
 
         // Solo el Colaborador dueño del caso, y solo mientras esté Abierto.
         public bool CanDelete { get; set; }
+
+        // Cualquier Admin/Técnico, solo mientras el caso siga Abierto (sin técnico asignado aún).
+        public bool CanTake { get; set; }
+
+        // Admin/Técnico, o el Colaborador dueño del caso, mientras no esté Resuelto.
+        public bool CanAddUpdate { get; set; }
+
+        public List<CasoTIUpdateViewModel> Updates { get; set; } = new();
 
         public bool TieneFoto { get; set; }
 

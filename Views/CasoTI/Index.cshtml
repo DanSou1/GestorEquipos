@@ -40,6 +40,7 @@
     <select name="Estado" class="form-select" style="max-width: 160px;">
         <option value="">Todos los estados</option>
         <option value="@((int)CasoTIEstado.Abierto)" selected="@(filter.Estado == CasoTIEstado.Abierto)">Abierto</option>
+        <option value="@((int)CasoTIEstado.EnProgreso)" selected="@(filter.Estado == CasoTIEstado.EnProgreso)">En progreso</option>
         <option value="@((int)CasoTIEstado.Resuelto)" selected="@(filter.Estado == CasoTIEstado.Resuelto)">Resuelto</option>
     </select>
     @if (tipoCasoOptions is not null)
@@ -94,6 +95,10 @@
                         @if (c.Estado == CasoTIEstado.Resuelto)
                         {
                             <span class="badge bg-success">Resuelto</span>
+                        }
+                        else if (c.Estado == CasoTIEstado.EnProgreso)
+                        {
+                            <span class="badge bg-info text-dark">En progreso</span>
                         }
                         else
                         {

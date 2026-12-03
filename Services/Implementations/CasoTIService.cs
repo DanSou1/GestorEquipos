@@ -10,16 +10,25 @@ namespace Gestor_Equipos.Services.Implementations
 {
     public class CasoTIService : ICasoTIService
     {
+        // Más estricto que PhotoProcessor.MaxUploadBytes (8 MB, usado por Desktop/Peripheral/...)
+        // — la foto de un caso se guarda en base64 dentro de la fila (CasoTI.FotoBase64), así que
+        // conviene acotarla más agresivo. También se valida en el cliente (casoti-foto-clear.js)
+        // antes de enviar, esto es la defensa de servidor por si el JS se saltea.
+        public const long MaxFotoUploadBytes = 2L * 1024 * 1024;
+
+        // Mucho menor que PhotoProcessor.MaxDimensionPx (1280, el default para el resto de
+        // módulos) — una foto de soporte TI no necesita más detalle que esto, y mantiene el
+        // base64 resultante pequeño sin importar qué tan pesada sea la foto original.
+        private const int FotoMaxDimensionPx = 200;
+
         private readonly MyDbContext _dbContext;
         private readonly IEmailService _emailService;
-        private readonly IFileStorageService _fileStorageService;
         private readonly ILogger<CasoTIService> _logger;
 
-        public CasoTIService(MyDbContext dbContext, IEmailService emailService, IFileStorageService fileStorageService, ILogger<CasoTIService> logger)
+        public CasoTIService(MyDbContext dbContext, IEmailService emailService, ILogger<CasoTIService> logger)
         {
             _dbContext = dbContext;
             _emailService = emailService;
-            _fileStorageService = fileStorageService;
             _logger = logger;
         }
 
@@ -71,16 +80,16 @@ namespace Gestor_Equipos.Services.Implementations
 
             if (vm.Foto is { Length: > 0 })
             {
-                if (vm.Foto.Length > PhotoProcessor.MaxUploadBytes)
+                if (vm.Foto.Length > MaxFotoUploadBytes)
                 {
-                    throw new InvalidOperationException("La foto no debe superar los 8 MB.");
+                    throw new InvalidOperationException("La foto no debe superar los 2 MB.");
                 }
 
                 using var memoryStream = new MemoryStream();
                 await vm.Foto.CopyToAsync(memoryStream, ct);
-                var (processedBytes, contentType) = PhotoProcessor.Process(memoryStream.ToArray());
+                var (processedBytes, contentType) = PhotoProcessor.Process(memoryStream.ToArray(), FotoMaxDimensionPx);
 
-                caso.FotoFileName = await _fileStorageService.SaveAsync(processedBytes, ".jpg", ct);
+                caso.FotoBase64 = Convert.ToBase64String(processedBytes);
                 caso.FotoContentType = contentType;
             }
 
@@ -161,16 +170,35 @@ namespace Gestor_Equipos.Services.Implementations
                 return null;
             }
 
-            var canResolve = caso.Estado == CasoTIEstado.Abierto &&
-                (actingUserRole == AuthBootstrapper.AdministradorRoleName || actingUserRole == AuthBootstrapper.TecnicoSistemasRoleName);
+            var isAdminOrTecnico = actingUserRole == AuthBootstrapper.AdministradorRoleName || actingUserRole == AuthBootstrapper.TecnicoSistemasRoleName;
+
+            var canResolve = isAdminOrTecnico &&
+                (caso.Estado == CasoTIEstado.Abierto || caso.Estado == CasoTIEstado.EnProgreso);
 
             var canDelete = caso.Estado == CasoTIEstado.Abierto &&
                 actingUserRole == AuthBootstrapper.ColaboradorRoleName && caso.PersonaUserId == actingUsersId;
+
+            var canTake = isAdminOrTecnico && caso.Estado == CasoTIEstado.Abierto;
+
+            var isOwningColaborador = actingUserRole == AuthBootstrapper.ColaboradorRoleName && caso.PersonaUserId == actingUsersId;
+            var canAddUpdate = (isAdminOrTecnico || isOwningColaborador) && caso.Estado != CasoTIEstado.Resuelto;
 
             var citaActiva = await _dbContext.CitasTI
                 .Where(c => c.CasoTIId == caso.Id && c.Estado == CitaTIEstado.Programada)
                 .Select(c => new CitaTIResumenViewModel { Id = c.Id, FechaHora = c.FechaHora })
                 .SingleOrDefaultAsync(ct);
+
+            var updates = await _dbContext.CasoTIUpdates
+                .Where(u => u.CasoTIId == caso.Id)
+                .Include(u => u.AuthorUserSystem).ThenInclude(us => us.User)
+                .OrderBy(u => u.CreatedAtUtc)
+                .Select(u => new CasoTIUpdateViewModel
+                {
+                    AuthorNombre = $"{u.AuthorUserSystem.User.Name} {u.AuthorUserSystem.User.LastName}",
+                    CreatedAtUtc = u.CreatedAtUtc,
+                    Mensaje = u.Mensaje
+                })
+                .ToListAsync(ct);
 
             return new CasoTIDetailViewModel
             {
@@ -188,7 +216,10 @@ namespace Gestor_Equipos.Services.Implementations
                 ResolvedAtUtc = caso.ResolvedAtUtc,
                 CanResolve = canResolve,
                 CanDelete = canDelete,
-                TieneFoto = caso.FotoFileName is not null,
+                CanTake = canTake,
+                CanAddUpdate = canAddUpdate,
+                Updates = updates,
+                TieneFoto = caso.FotoBase64 is not null,
                 RequiereAgendarCita = caso.TipoCaso.RequiereAgendarCita,
                 CitaActiva = citaActiva
             };
@@ -271,7 +302,7 @@ namespace Gestor_Equipos.Services.Implementations
                 .SingleOrDefaultAsync(c => c.Id == casoId, ct)
                 ?? throw new InvalidOperationException("El caso no existe.");
 
-            if (caso.Estado != CasoTIEstado.Abierto)
+            if (caso.Estado == CasoTIEstado.Resuelto)
             {
                 throw new InvalidOperationException("Este caso ya fue resuelto.");
             }
@@ -334,21 +365,119 @@ namespace Gestor_Equipos.Services.Implementations
                 throw new InvalidOperationException("No se puede eliminar un caso ya resuelto.");
             }
 
+            // La foto vive en base64 dentro de la misma fila (ver CasoTI.FotoBase64) — borrar el
+            // caso ya la borra, no hace falta limpieza aparte en disco como en Desktop/Peripheral.
             _dbContext.CasosTI.Remove(caso);
             await _dbContext.SaveChangesAsync(ct);
+        }
 
-            // Best-effort: el borrado del caso ya quedó confirmado en la BD, un archivo huérfano
-            // en disco no tiene impacto de seguridad/correctud, solo espacio desperdiciado.
-            if (caso.FotoFileName is not null)
+        public async Task TakeAsync(int casoId, int actingUserSystemId, string actingUserRole, Func<int, string>? buildCaseUrl = null, CancellationToken ct = default)
+        {
+            // "Tomar caso" es una acción explícita y separada de postear una actualización — solo
+            // Admin/Técnico puede ejecutarla, y solo mientras el caso siga sin asignar.
+            if (actingUserRole != AuthBootstrapper.AdministradorRoleName && actingUserRole != AuthBootstrapper.TecnicoSistemasRoleName)
+            {
+                throw new InvalidOperationException("No tienes permiso para tomar este caso.");
+            }
+
+            var caso = await _dbContext.CasosTI
+                .Include(c => c.Persona)
+                .SingleOrDefaultAsync(c => c.Id == casoId, ct)
+                ?? throw new InvalidOperationException("El caso no existe.");
+
+            if (caso.Estado != CasoTIEstado.Abierto)
+            {
+                throw new InvalidOperationException("Este caso ya fue tomado o resuelto.");
+            }
+
+            caso.TecnicoUserSystemId = actingUserSystemId;
+            caso.Estado = CasoTIEstado.EnProgreso;
+            await _dbContext.SaveChangesAsync(ct);
+
+            // Aviso best-effort al colaborador — igual criterio que NotifyTecnicosAsync: un fallo
+            // de correo no debe revertir ni bloquear que el técnico quede asignado al caso.
+            if (!string.IsNullOrWhiteSpace(caso.Persona.Email))
             {
                 try
                 {
-                    await _fileStorageService.DeleteAsync(caso.FotoFileName, ct);
+                    var personaNombre = $"{caso.Persona.Name} {caso.Persona.LastName}";
+                    var body = BuildCaseTakenEmailBody(personaNombre, buildCaseUrl?.Invoke(caso.Id));
+                    await _emailService.SendAsync(
+                        caso.Persona.Email, personaNombre, "Tu caso de soporte TI está siendo atendido",
+                        body, Array.Empty<EmailAttachment>(), ct);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "No se pudo borrar el archivo de foto {FotoFileName} del caso {CasoId}.", caso.FotoFileName, caso.Id);
+                    _logger.LogWarning(ex, "No se pudo notificar al colaborador que el caso {CasoId} fue tomado.", caso.Id);
                 }
+            }
+        }
+
+        public async Task AddUpdateAsync(
+            int casoId, string mensaje, int actingUserSystemId, int actingUsersId, string actingUserRole,
+            Func<int, string>? buildCaseUrl = null, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(mensaje))
+            {
+                throw new InvalidOperationException("Debes ingresar un mensaje para la actualización.");
+            }
+
+            var caso = await _dbContext.CasosTI
+                .Include(c => c.Persona)
+                .Include(c => c.Tecnico).ThenInclude(t => t!.User)
+                .SingleOrDefaultAsync(c => c.Id == casoId, ct)
+                ?? throw new InvalidOperationException("El caso no existe.");
+
+            var isAdminOrTecnico = actingUserRole == AuthBootstrapper.AdministradorRoleName || actingUserRole == AuthBootstrapper.TecnicoSistemasRoleName;
+            var isOwningColaborador = actingUserRole == AuthBootstrapper.ColaboradorRoleName && caso.PersonaUserId == actingUsersId;
+
+            if (!isAdminOrTecnico && !isOwningColaborador)
+            {
+                throw new InvalidOperationException("No tienes permiso para agregar una actualización a este caso.");
+            }
+
+            if (caso.Estado == CasoTIEstado.Resuelto)
+            {
+                throw new InvalidOperationException("Este caso ya está resuelto, no se pueden agregar más actualizaciones.");
+            }
+
+            _dbContext.CasoTIUpdates.Add(new CasoTIUpdate
+            {
+                CasoTIId = caso.Id,
+                AuthorUserSystemId = actingUserSystemId,
+                Mensaje = mensaje,
+                CreatedAtUtc = DateTime.UtcNow
+            });
+            await _dbContext.SaveChangesAsync(ct);
+
+            // Aviso best-effort a la otra parte: si lo postea el técnico/admin se avisa al
+            // colaborador; si lo postea el colaborador se avisa al técnico asignado (si todavía
+            // no hay uno, se omite sin error — mismo criterio que NotifyTecnicosAsync).
+            try
+            {
+                if (isAdminOrTecnico)
+                {
+                    if (!string.IsNullOrWhiteSpace(caso.Persona.Email))
+                    {
+                        var personaNombre = $"{caso.Persona.Name} {caso.Persona.LastName}";
+                        var body = BuildUpdatePostedEmailBody(personaNombre, mensaje, buildCaseUrl?.Invoke(caso.Id));
+                        await _emailService.SendAsync(
+                            caso.Persona.Email, personaNombre, "Nueva actualización en tu caso de soporte TI",
+                            body, Array.Empty<EmailAttachment>(), ct);
+                    }
+                }
+                else if (caso.Tecnico is not null && !string.IsNullOrWhiteSpace(caso.Tecnico.User.Email))
+                {
+                    var tecnicoNombre = $"{caso.Tecnico.User.Name} {caso.Tecnico.User.LastName}";
+                    var body = BuildUpdatePostedEmailBody(tecnicoNombre, mensaje, buildCaseUrl?.Invoke(caso.Id));
+                    await _emailService.SendAsync(
+                        caso.Tecnico.User.Email, tecnicoNombre, "Nueva actualización en un caso de soporte TI",
+                        body, Array.Empty<EmailAttachment>(), ct);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "No se pudo notificar la actualización del caso {CasoId}.", caso.Id);
             }
         }
 
@@ -359,18 +488,12 @@ namespace Gestor_Equipos.Services.Implementations
 
             // Deliberadamente sin distinguir "no existe" de "no autorizado" ni "sin foto" —
             // mismo criterio que GetDetailAsync, para no filtrar existencia de casos ajenos.
-            if (caso is null || caso.FotoFileName is null || !CasoTIAccessRules.CanAccessCaso(caso, actingUsersId, actingUserRole))
+            if (caso is null || caso.FotoBase64 is null || !CasoTIAccessRules.CanAccessCaso(caso, actingUsersId, actingUserRole))
             {
                 return null;
             }
 
-            var bytes = await _fileStorageService.ReadAsync(caso.FotoFileName, ct);
-            if (bytes is null)
-            {
-                return null;
-            }
-
-            return (bytes, caso.FotoContentType ?? "application/octet-stream");
+            return (Convert.FromBase64String(caso.FotoBase64), caso.FotoContentType ?? "application/octet-stream");
         }
 
         public async Task<CasoTIRatingPromptViewModel?> GetRatingPromptAsync(Guid token, CancellationToken ct = default)
@@ -447,7 +570,7 @@ namespace Gestor_Equipos.Services.Implementations
                 {
                     var resueltos = g.Where(c => c.ResolvedAtUtc.HasValue).ToList();
                     double? avgMinutos = resueltos.Count > 0
-                        ? resueltos.Average(c => (c.ResolvedAtUtc!.Value - c.CreatedAtUtc).TotalMinutes)
+                        ? resueltos.Average(c => CasoTIBusinessHoursCalculator.BusinessMinutesBetween(c.CreatedAtUtc, c.ResolvedAtUtc!.Value))
                         : null;
                     return new { Tipo = g.Key, Count = g.Count(), AvgMinutos = avgMinutos };
                 })
@@ -484,7 +607,7 @@ namespace Gestor_Equipos.Services.Implementations
                 {
                     var calificados = g.Where(c => c.RatingValue.HasValue).ToList();
                     var resueltosConTiempo = g.Where(c => c.ResolvedAtUtc.HasValue)
-                        .Select(c => (c.ResolvedAtUtc!.Value - c.CreatedAtUtc).TotalMinutes)
+                        .Select(c => CasoTIBusinessHoursCalculator.BusinessMinutesBetween(c.CreatedAtUtc, c.ResolvedAtUtc!.Value))
                         .ToList();
                     double? avgMinutos = resueltosConTiempo.Count > 0 ? resueltosConTiempo.Average() : null;
                     return new CasoTITecnicoRatingSummary
@@ -671,6 +794,27 @@ namespace Gestor_Equipos.Services.Implementations
             }
 
             return query;
+        }
+
+        private static string BuildCaseTakenEmailBody(string personaNombre, string? caseUrl)
+        {
+            var enlace = caseUrl is null ? "" : $"""<p><a href="{caseUrl}">Ver el caso</a></p>""";
+            return $"""
+                <p>Hola {personaNombre},</p>
+                <p>Un técnico de TI empezó a atender tu caso de soporte.</p>
+                {enlace}
+                """;
+        }
+
+        private static string BuildUpdatePostedEmailBody(string destinatarioNombre, string mensaje, string? caseUrl)
+        {
+            var enlace = caseUrl is null ? "" : $"""<p><a href="{caseUrl}">Ver el caso</a></p>""";
+            return $"""
+                <p>Hola {destinatarioNombre},</p>
+                <p>Hay una nueva actualización en un caso de soporte TI:</p>
+                <p>{mensaje}</p>
+                {enlace}
+                """;
         }
 
         private static string BuildResolutionEmailBody(string personaNombre, string notas, string ratingUrl)
