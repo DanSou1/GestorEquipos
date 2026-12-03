@@ -19,6 +19,7 @@ namespace Gestor_Equipos.Services
         Task<Users?> GetByIdAsync(int id);
         Task<UserDetailViewModel?> GetDetailAsync(int id);
         Task DeactivateAsync(int id);
+        Task ActivateAsync(int id);
         Task<List<UsersByRegionalItem>> GetUsersByRegionalAsync(CancellationToken cancellationToken = default);
     }
 }

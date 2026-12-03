@@ -586,6 +586,26 @@ namespace Gestor_Equipos.Services.Implementations
             });
         }
 
+        public async Task ActivateAsync(int id)
+        {
+            var user = await _dbContext.Users.SingleOrDefaultAsync(u => u.Id == id)
+                ?? throw new InvalidOperationException("Usuario no encontrado.");
+
+            if (user.Email is AuthBootstrapper.RaesUserEmail or AuthBootstrapper.UnassignedUserEmail)
+            {
+                throw new InvalidOperationException("Este usuario reservado del sistema no se puede activar.");
+            }
+
+            if (user.Activo)
+            {
+                return;
+            }
+
+            user.Activo = true;
+            user.DeactivatedAt = null;
+            await _dbContext.SaveChangesAsync();
+        }
+
         public async Task<List<UsersByRegionalItem>> GetUsersByRegionalAsync(CancellationToken cancellationToken = default)
         {
             return await _dbContext.Users

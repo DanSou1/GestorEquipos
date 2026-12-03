@@ -572,6 +572,14 @@ html.sidebar-mobile-open .app-sidebar-backdrop {
 .badge-estado--activo { background-color: var(--color-accent-green-dark); }
 .badge-estado--inactivo { background-color: var(--color-slate-600); }
 
+.badge-estado--btn {
+  border: none;
+  cursor: pointer;
+  transition: opacity 0.15s ease-in-out;
+}
+.badge-estado--btn:hover { opacity: 0.85; }
+.badge-estado--btn:focus-visible { outline: 2px solid var(--color-accent-blue); outline-offset: 2px; }
+
 /* ---------- Charts row (dashboard) ---------- */
 
 .charts-row {

@@ -83,17 +83,19 @@
                         }
                     </td>
                     <td>
-                        <span class="badge-estado @(u.Activo ? "badge-estado--activo" : "badge-estado--inactivo")">@(u.Activo ? "Activo" : "Inactivo")</span>
+                        <button type="button"
+                                class="badge-estado @(u.Activo ? "badge-estado--activo" : "badge-estado--inactivo") badge-estado--btn"
+                                data-bs-toggle="modal"
+                                data-bs-target="#@(u.Activo ? "deactivateUserModal-" + u.Id : "activateUserModal-" + u.Id)"
+                                title="@(u.Activo ? "Desactivar usuario" : "Activar usuario")">
+                            @(u.Activo ? "Activo" : "Inactivo")
+                        </button>
                     </td>
                     <td>
                         <a asp-controller="UserAdmin" asp-action="Details" asp-route-id="@u.Id">Ver hoja de vida</a>
                         @if (User.IsInRole("Administrador"))
                         {
                             <a asp-controller="UserAdmin" asp-action="Edit" asp-route-id="@u.Id" class="ms-2">Editar</a>
-                        }
-                        @if (u.Activo)
-                        {
-                            <button type="button" class="btn btn-sm btn-outline-danger ms-2" data-bs-toggle="modal" data-bs-target="#deactivateUserModal-@u.Id">Eliminar</button>
                         }
                     </td>
                 </tr>
@@ -104,18 +106,42 @@
                         <div class="modal-dialog">
                             <div class="modal-content">
                                 <div class="modal-header">
-                                    <h5 class="modal-title" id="deactivateUserModalLabel-@u.Id">Eliminar usuario</h5>
+                                    <h5 class="modal-title" id="deactivateUserModalLabel-@u.Id">Desactivar usuario</h5>
                                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                                 </div>
                                 <div class="modal-body">
-                                    <p>¿Eliminar a <strong>@u.Name @u.LastName</strong>?</p>
-                                    <p class="text-muted small">El equipo a su cargo quedará como Disponible.</p>
+                                    <p>¿Desactivar a <strong>@u.Name @u.LastName</strong>?</p>
+                                    <p class="text-muted small">El equipo a su cargo quedará como Disponible y no podrá ingresar a la plataforma.</p>
                                 </div>
                                 <div class="modal-footer">
                                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
                                     <form asp-controller="UserAdmin" asp-action="Deactivate" asp-route-id="@u.Id" method="post" class="d-inline">
                                         @Html.AntiForgeryToken()
-                                        <button type="submit" class="btn btn-danger">Eliminar</button>
+                                        <button type="submit" class="btn btn-danger">Desactivar</button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="modal fade" id="activateUserModal-@u.Id" tabindex="-1" aria-labelledby="activateUserModalLabel-@u.Id" aria-hidden="true">
+                        <div class="modal-dialog">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title" id="activateUserModalLabel-@u.Id">Activar usuario</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <p>¿Desea activar nuevamente a <strong>@u.Name @u.LastName</strong>?</p>
+                                    <p class="text-muted small">Al activarlo podrá volver a ingresar a la plataforma normalmente.</p>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                    <form asp-controller="UserAdmin" asp-action="Activate" asp-route-id="@u.Id" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="btn btn-success">Activar</button>
                                     </form>
                                 </div>
                             </div>
