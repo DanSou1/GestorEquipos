@@ -5,13 +5,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>82ee8068-3edf-4e80-82da-357ab76bfe9e</UserSecretsId>
-    <!-- El SDK de .NET instalado en esta máquina es más nuevo (11.x) que el TargetFramework
-         (net8.0); su generador de Razor tiene una incompatibilidad que rompe la compilación de
-         TODAS las vistas .cshtml en un build limpio (reproducible incluso en HEAD sin ningún
-         cambio de este branch). No afecta producción/Docker, que compila con su propio SDK 8.0
-         fijado en el Dockerfile (RazorCompileOnPublish sigue en su valor por defecto) — las
-         vistas se siguen validando en Development vía Razor Runtime Compilation. -->
-    <RazorCompileOnBuild>false</RazorCompileOnBuild>
   </PropertyGroup>
 
   <ItemGroup>
