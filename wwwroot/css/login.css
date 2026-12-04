@@ -1,0 +1,167 @@
+/* Login principal — tarjeta oscura + fondo interactivo "Ondas" (ver mockup aprobado). */
+
+.login-stage {
+    position: fixed;
+    inset: 0;
+    background: linear-gradient(180deg, #071226, #050d1c);
+    overflow: hidden;
+    z-index: 0;
+}
+
+.login-stage canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.login-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+}
+
+.login-card {
+    width: min(380px, 100%);
+    padding: 2.1rem 2rem 1.8rem;
+    border-radius: 26px;
+    background: linear-gradient(165deg, #152c57, #0d1d42 70%);
+    border: 1px solid rgba(154, 196, 240, 0.22);
+    box-shadow:
+        0 40px 80px -35px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: #eef3fb;
+}
+
+.login-card-logos {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1.6rem;
+}
+
+.login-card-logos img {
+    height: 26px;
+    width: auto;
+    display: block;
+}
+
+.login-qc-badge {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: #eaf6f6;
+    font-weight: 700;
+    font-size: 0.9rem;
+    opacity: 0.92;
+}
+
+.login-qc-badge .login-qc-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    display: grid;
+    place-items: center;
+    font-size: 0.58rem;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+
+.login-qc-badge .login-qc-sub {
+    font-size: 0.56rem;
+    letter-spacing: 0.08em;
+    font-weight: 600;
+    opacity: 0.7;
+    display: block;
+    margin-top: 1px;
+}
+
+.login-card h1 {
+    font-size: 1.32rem;
+    font-weight: 650;
+    margin: 0 0 0.25rem;
+    color: #fbfdff;
+}
+
+.login-card .login-sub {
+    margin: 0 0 1.5rem;
+    color: #8ea0c4;
+    font-size: 0.88rem;
+}
+
+.login-field {
+    margin-bottom: 0.95rem;
+}
+
+.login-field label {
+    display: block;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #c9d6ea;
+    margin-bottom: 0.4rem;
+}
+
+.login-field input {
+    width: 100%;
+    border: none;
+    border-radius: 10px;
+    padding: 0.7rem 0.85rem;
+    background: #eef3fb;
+    color: #0e1930;
+    font-size: 0.9rem;
+}
+
+.login-field input:focus-visible {
+    outline: 2px solid #7ee4da;
+    outline-offset: 2px;
+}
+
+.login-submit {
+    width: 100%;
+    margin-top: 0.6rem;
+    border: none;
+    border-radius: 999px;
+    padding: 0.75rem;
+    background: #0c1830;
+    color: #fff;
+    font-weight: 650;
+    font-size: 0.92rem;
+    cursor: pointer;
+    box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.6);
+}
+
+.login-submit:hover {
+    background: #142449;
+}
+
+.login-help-link {
+    display: block;
+    text-align: center;
+    margin-top: 1.2rem;
+    font-size: 0.82rem;
+    color: #8ea0c4;
+    text-decoration: none;
+}
+
+.login-help-link:hover {
+    color: #7ee4da;
+    text-decoration: underline;
+}
+
+.login-validation-summary {
+    color: #ffb4b4;
+    font-size: 0.82rem;
+    margin-bottom: 0.9rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .login-stage canvas {
+        opacity: 0.9;
+    }
+}
