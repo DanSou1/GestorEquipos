@@ -51,35 +51,8 @@
     display: block;
 }
 
-.login-qc-badge {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    color: #eaf6f6;
-    font-weight: 700;
-    font-size: 0.9rem;
-    opacity: 0.92;
-}
-
-.login-qc-badge .login-qc-mark {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    border: 2px solid currentColor;
-    display: grid;
-    place-items: center;
-    font-size: 0.58rem;
-    font-weight: 800;
-    flex-shrink: 0;
-}
-
-.login-qc-badge .login-qc-sub {
-    font-size: 0.56rem;
-    letter-spacing: 0.08em;
-    font-weight: 600;
-    opacity: 0.7;
-    display: block;
-    margin-top: 1px;
+.login-card-logos .login-qc-logo {
+    height: 34px;
 }
 
 .login-card h1 {
