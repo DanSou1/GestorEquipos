@@ -15,17 +15,17 @@
         <h5>Datos personales</h5>
         <div class="row g-3 mb-3">
             <div class="col-md-6">
-                <label asp-for="Name" class="form-label"></label>
+                <label asp-for="Name" class="form-label">Nombres</label>
                 <input asp-for="Name" class="form-control" />
                 <span asp-validation-for="Name" class="text-danger"></span>
             </div>
             <div class="col-md-6">
-                <label asp-for="LastName" class="form-label"></label>
+                <label asp-for="LastName" class="form-label">Apellidos</label>
                 <input asp-for="LastName" class="form-control" />
                 <span asp-validation-for="LastName" class="text-danger"></span>
             </div>
             <div class="col-md-6">
-                <label asp-for="Email" class="form-label"></label>
+                <label asp-for="Email" class="form-label">Correo electrónico</label>
                 <input asp-for="Email" class="form-control" />
                 <span asp-validation-for="Email" class="text-danger"></span>
             </div>
@@ -52,13 +52,13 @@
         <h5>Cuenta de acceso</h5>
         <div class="row g-3">
             <div class="col-md-6">
-                <label asp-for="Username" class="form-label"></label>
+                <label asp-for="Username" class="form-label">Nombre de usuario</label>
                 <input asp-for="Username" class="form-control" autocomplete="off" />
                 <span asp-validation-for="Username" class="text-danger"></span>
                 <div class="form-text">Solo identifica la cuenta internamente; para iniciar sesión se usa el correo.</div>
             </div>
             <div class="col-md-6">
-                <label asp-for="Password" class="form-label"></label>
+                <label asp-for="Password" class="form-label">Contraseña</label>
                 <input asp-for="Password" class="form-control" autocomplete="new-password" />
                 <span asp-validation-for="Password" class="text-danger"></span>
             </div>

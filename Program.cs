@@ -26,6 +26,7 @@ if (builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>(
     mvcBuilder.AddRazorRuntimeCompilation();
 }
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<SessionCookieEvents>();
 builder.Services.AddScoped<MustChangePasswordFilter>();
 builder.Services.AddScoped<IPasswordHasher<UserSystem>, PasswordHasher<UserSystem>>();
@@ -99,6 +100,18 @@ builder.Services.AddRateLimiter(options =>
         {
             Window = TimeSpan.FromMinutes(1),
             PermitLimit = permitLimit,
+            QueueLimit = 0
+        }));
+
+    // Más estricto que "login": protege tanto contra spam de correos de reset como contra
+    // fuerza bruta de un PIN de 6 dígitos (1 millón de combinaciones, insuficiente por sí solo).
+    var passwordResetPermitLimit = builder.Environment.EnvironmentName == "Testing" ? int.MaxValue : 5;
+    options.AddPolicy("password-reset", context => RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        factory: _ => new FixedWindowRateLimiterOptions
+        {
+            Window = TimeSpan.FromMinutes(1),
+            PermitLimit = passwordResetPermitLimit,
             QueueLimit = 0
         }));
 });

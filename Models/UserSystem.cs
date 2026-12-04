@@ -23,6 +23,17 @@ namespace GestorEquipos.Models
         // las cuentas Admin/Técnico/Auditor creadas manualmente por AccessAccountController quedan en false.
         public bool MustChangePassword { get; set; }
 
+        // PIN de recuperación de contraseña (flujo público "olvidé mi contraseña" desde el
+        // login, ver ForgotPasswordController/PasswordResetService). Se hashea con el mismo
+        // IPasswordHasher<UserSystem> que las contraseñas; los 3 campos se limpian al usarse,
+        // expirar, o agotar los intentos — null/0 significa "sin PIN activo".
+        [MaxLength(500)]
+        public string? PasswordResetPinHash { get; set; }
+
+        public DateTime? PasswordResetPinExpiresAtUtc { get; set; }
+
+        public int PasswordResetAttempts { get; set; }
+
         [Required]
         [ForeignKey("Rol")]
         public int RolId { get; set; }
