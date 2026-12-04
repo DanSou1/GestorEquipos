@@ -2,41 +2,43 @@
 
 @{
     Layout = "_Layout_Login";
-    ViewData["Title"] = "Olvidé mi contraseña";
+    ViewData["Title"] = "Recuperar contraseña";
 }
 
-<div class="container">
-    <div class="row justify-content-center align-items-center mt-5">
-        <div class="col-md-5 mt-3">
-            <div class="tarjet_main bg-light p-4 shadow rounded">
-                <div class="text-center mb-4">
-                    <img id="logo_factura" class="mx-auto img-fluid mb-2" src="/Images/cuenta.png" alt="logo cuenta" style="max-width: 80px;" />
-                    <h2 class="fw-bold">Recuperar contraseña</h2>
-                    <p class="text-muted">Ingresa tu correo y te enviaremos un PIN para restablecer tu contraseña.</p>
-                </div>
+@section Styles {
+    <link rel="stylesheet" href="~/css/login.css" asp-append-version="true" />
+}
 
-                <form asp-controller="ForgotPassword" asp-action="Index" method="post">
-                    @Html.AntiForgeryToken()
+<div class="login-stage">
+    <canvas id="login-ondas-canvas"></canvas>
+</div>
 
-                    <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+<div class="login-wrap">
+    <div class="login-card">
+        <partial name="_AuthCardLogos" />
 
-                    <div class="mb-3">
-                        <label asp-for="Email" class="form-label"></label>
-                        <input asp-for="Email" class="form-control shadow-sm" placeholder="tu@correo.com" autocomplete="username" />
-                        <span asp-validation-for="Email" class="text-danger"></span>
-                    </div>
+        <h1>Recuperar contraseña</h1>
+        <p class="login-sub">Ingresa tu correo y te enviaremos un PIN para restablecer tu contraseña.</p>
 
-                    <button type="submit" class="btn btn-primary w-100 py-2 shadow-sm mt-4">Enviar PIN</button>
-                </form>
+        <form asp-controller="ForgotPassword" asp-action="Index" method="post">
+            @Html.AntiForgeryToken()
 
-                <div class="text-center mt-3">
-                    <a asp-controller="Login" asp-action="Index">Volver a iniciar sesión</a>
-                </div>
+            <div asp-validation-summary="ModelOnly" class="login-validation-summary"></div>
+
+            <div class="login-field">
+                <label asp-for="Email"></label>
+                <input asp-for="Email" placeholder="tu@correo.com" autocomplete="username" />
+                <span asp-validation-for="Email" class="login-validation-summary"></span>
             </div>
-        </div>
+
+            <button type="submit" class="login-submit">Enviar PIN</button>
+        </form>
+
+        <a class="login-help-link" asp-controller="Login" asp-action="Index">Volver a iniciar sesión</a>
     </div>
 </div>
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/login-ondas.js" asp-append-version="true"></script>
 }
