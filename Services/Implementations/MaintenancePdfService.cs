@@ -274,7 +274,12 @@ namespace Gestor_Equipos.Services.Implementations
             List<List<SignaturePoint>>? strokes;
             try
             {
-                strokes = JsonSerializer.Deserialize<List<List<SignaturePoint>>>(signatureDataJson);
+                // signature-capture.js serializa cada punto como {x, y} (minúsculas) — sin esta
+                // opción, System.Text.Json no matchea contra X/Y y deja ambos en 0.0, colapsando
+                // todos los trazos al origen sin lanzar excepción (firma invisible en el PDF).
+                strokes = JsonSerializer.Deserialize<List<List<SignaturePoint>>>(
+                    signatureDataJson,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             }
             catch (JsonException)
             {

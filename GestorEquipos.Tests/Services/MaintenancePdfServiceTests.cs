@@ -104,6 +104,42 @@ namespace GestorEquipos.Tests.Services
         }
 
         [Fact]
+        public void RenderSignatureToBase64Png_WithLowercaseJsonKeys_PlacesStrokeAwayFromOrigin()
+        {
+            // signature-capture.js serializa cada punto en minúsculas ({x, y}), mientras que
+            // SignaturePoint usa X/Y. Si la deserialización pierde PropertyNameCaseInsensitive,
+            // System.Text.Json no lanza error: simplemente deja X e Y en 0.0 para todo punto,
+            // así que el trazo entero colapsa al origen y la firma queda invisible en el PDF —
+            // bug que GenerateExroActaPdf_WithSignatureData_ProducesNonEmptyPdf no detecta
+            // porque solo valida que el PDF resultante sea válido, no que la firma se vea.
+            const string signatureJson = "[[{\"x\":300,\"y\":100},{\"x\":320,\"y\":110},{\"x\":340,\"y\":90}]]";
+
+            var method = typeof(MaintenancePdfService).GetMethod(
+                "RenderSignatureToBase64Png",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            var base64Png = (string?)method.Invoke(null, new object[] { signatureJson });
+
+            Assert.NotNull(base64Png);
+            using var bitmap = SkiaSharp.SKBitmap.Decode(Convert.FromBase64String(base64Png!));
+
+            Assert.True(bitmap.GetPixel(0, 0).Alpha == 0, "El origen (0,0) debería seguir transparente.");
+            var strokeAreaHasPixels = false;
+            for (var x = 290; x <= 345 && !strokeAreaHasPixels; x++)
+            {
+                for (var y = 85; y <= 115; y++)
+                {
+                    if (bitmap.GetPixel(x, y).Alpha > 0)
+                    {
+                        strokeAreaHasPixels = true;
+                        break;
+                    }
+                }
+            }
+
+            Assert.True(strokeAreaHasPixels, "La firma debería dibujarse alrededor de (300-340, 90-110), no colapsar al origen.");
+        }
+
+        [Fact]
         public void GenerateExroActaPdf_WithMalformedSignatureData_FallsBackToBlankLine()
         {
             var service = new MaintenancePdfService(new FakeWebHostEnvironment());
