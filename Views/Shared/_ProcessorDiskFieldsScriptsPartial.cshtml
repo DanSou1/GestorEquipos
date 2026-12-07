@@ -1,0 +1,91 @@
+<script>
+    (function () {
+        var dataEl = document.getElementById('processorCatalogData');
+        var brandSelect = document.getElementById('processorBrandSelect');
+        var familySelect = document.getElementById('processorFamilySelect');
+        var seriesSelect = document.getElementById('processorSeriesSelect');
+        var genSelect = document.getElementById('processorGenSelect');
+
+        if (!dataEl || !brandSelect || !familySelect || !seriesSelect || !genSelect) {
+            return;
+        }
+
+        var catalog = JSON.parse(dataEl.textContent);
+
+        function findBrand(value) {
+            return catalog.filter(function (b) { return b.Value === value; })[0] || null;
+        }
+        function findFamily(brand, value) {
+            return brand ? (brand.Families.filter(function (f) { return f.Value === value; })[0] || null) : null;
+        }
+        function findSeries(family, value) {
+            return family ? (family.Series.filter(function (s) { return s.Value === value; })[0] || null) : null;
+        }
+
+        function fillSelect(select, items, placeholder, selectedValue) {
+            select.innerHTML = '';
+
+            var opt0 = document.createElement('option');
+            opt0.value = '';
+            opt0.textContent = placeholder;
+            select.appendChild(opt0);
+
+            items.forEach(function (value) {
+                var opt = document.createElement('option');
+                opt.value = value;
+                opt.textContent = value;
+                if (value === selectedValue) {
+                    opt.selected = true;
+                }
+                select.appendChild(opt);
+            });
+        }
+
+        function refreshFamily(selectedValue) {
+            var brand = findBrand(brandSelect.value);
+            fillSelect(
+                familySelect,
+                brand ? brand.Families.map(function (f) { return f.Value; }) : [],
+                '-- Selecciona una marca --',
+                selectedValue);
+        }
+        function refreshSeries(selectedValue) {
+            var brand = findBrand(brandSelect.value);
+            var family = findFamily(brand, familySelect.value);
+            fillSelect(
+                seriesSelect,
+                family ? family.Series.map(function (s) { return s.Value; }) : [],
+                '-- Selecciona una familia --',
+                selectedValue);
+        }
+        function refreshGen(selectedValue) {
+            var brand = findBrand(brandSelect.value);
+            var family = findFamily(brand, familySelect.value);
+            var series = findSeries(family, seriesSelect.value);
+            fillSelect(
+                genSelect,
+                series ? series.Gens : [],
+                '-- Selecciona una serie --',
+                selectedValue);
+        }
+
+        brandSelect.addEventListener('change', function () {
+            refreshFamily();
+            refreshSeries();
+            refreshGen();
+        });
+        familySelect.addEventListener('change', function () {
+            refreshSeries();
+            refreshGen();
+        });
+        seriesSelect.addEventListener('change', function () {
+            refreshGen();
+        });
+
+        // Al cargar: si el modelo ya trae una selección previa (postback con errores de
+        // validación en otro campo), se reconstruye la cascada completa en vez de perderla.
+        refreshFamily(familySelect.dataset.current || '');
+        refreshSeries(seriesSelect.dataset.current || '');
+        refreshGen(genSelect.dataset.current || '');
+    })();
+</script>

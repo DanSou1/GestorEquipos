@@ -167,6 +167,8 @@ namespace Gestor_Equipos.Controllers
             ViewBag.DesktopId = id;
             ViewBag.CurrentRemoteId = desktop.RemoteId;
             ViewBag.CurrentRemoteSummary = desktop.Remote is null ? null : BuildRemoteLabel(desktop.Remote);
+            ViewBag.CurrentProcessor = desktop.Processor;
+            ViewBag.CurrentDisk = desktop.Disk;
             return View(vm);
         }
 
@@ -179,12 +181,7 @@ namespace Gestor_Equipos.Controllers
             {
                 await PopulateDropdownsAsync();
                 ViewBag.DesktopId = id;
-                var currentRemote = await _dbContext.Desktops
-                    .Where(d => d.Id == id)
-                    .Select(d => d.Remote)
-                    .SingleOrDefaultAsync();
-                ViewBag.CurrentRemoteId = currentRemote?.Id;
-                ViewBag.CurrentRemoteSummary = currentRemote is null ? null : BuildRemoteLabel(currentRemote);
+                await SetEditFallbackViewBagAsync(id);
                 return View(vm);
             }
 
@@ -197,12 +194,7 @@ namespace Gestor_Equipos.Controllers
                 ModelState.AddModelError(string.Empty, ex.Message);
                 await PopulateDropdownsAsync();
                 ViewBag.DesktopId = id;
-                var currentRemote = await _dbContext.Desktops
-                    .Where(d => d.Id == id)
-                    .Select(d => d.Remote)
-                    .SingleOrDefaultAsync();
-                ViewBag.CurrentRemoteId = currentRemote?.Id;
-                ViewBag.CurrentRemoteSummary = currentRemote is null ? null : BuildRemoteLabel(currentRemote);
+                await SetEditFallbackViewBagAsync(id);
                 return View(vm);
             }
 
@@ -311,6 +303,19 @@ namespace Gestor_Equipos.Controllers
         {
             var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             return int.Parse(claim!);
+        }
+
+        private async Task SetEditFallbackViewBagAsync(int id)
+        {
+            var desktop = await _dbContext.Desktops
+                .Where(d => d.Id == id)
+                .Select(d => new { d.Remote, d.Processor, d.Disk })
+                .SingleOrDefaultAsync();
+
+            ViewBag.CurrentRemoteId = desktop?.Remote?.Id;
+            ViewBag.CurrentRemoteSummary = desktop?.Remote is null ? null : BuildRemoteLabel(desktop.Remote);
+            ViewBag.CurrentProcessor = desktop?.Processor;
+            ViewBag.CurrentDisk = desktop?.Disk;
         }
 
         private async Task<DesktopAssignViewModel?> BuildAssignViewModelAsync(int desktopId, int? selectedUserId = null)

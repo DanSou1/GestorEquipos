@@ -20,15 +20,60 @@
             <input asp-for="SerialNumber" class="form-control" />
             <span asp-validation-for="SerialNumber" class="text-danger"></span>
         </div>
+        <div class="col-md-3">
+            <label asp-for="ProcessorBrand" class="form-label">Procesador - Marca / Fabricante</label>
+            <select asp-for="ProcessorBrand" id="processorBrandSelect" class="form-select">
+                <option value="">-- Selecciona --</option>
+                @foreach (var brand in GestorEquipos.Models.Catalogs.ProcessorCatalog.Brands)
+                {
+                    <option value="@brand.Value">@brand.Value</option>
+                }
+            </select>
+            <span asp-validation-for="ProcessorBrand" class="text-danger"></span>
+        </div>
+        <div class="col-md-3">
+            <label asp-for="ProcessorFamily" class="form-label">Familia / Línea</label>
+            <select asp-for="ProcessorFamily" id="processorFamilySelect" class="form-select" data-current="@Model?.ProcessorFamily">
+                <option value="">-- Selecciona una marca --</option>
+            </select>
+            <span asp-validation-for="ProcessorFamily" class="text-danger"></span>
+        </div>
+        <div class="col-md-3">
+            <label asp-for="ProcessorSeries" class="form-label">Gama / Serie</label>
+            <select asp-for="ProcessorSeries" id="processorSeriesSelect" class="form-select" data-current="@Model?.ProcessorSeries">
+                <option value="">-- Selecciona una familia --</option>
+            </select>
+            <span asp-validation-for="ProcessorSeries" class="text-danger"></span>
+        </div>
+        <div class="col-md-3">
+            <label asp-for="ProcessorGen" class="form-label">Generación</label>
+            <select asp-for="ProcessorGen" id="processorGenSelect" class="form-select" data-current="@Model?.ProcessorGen">
+                <option value="">-- Selecciona una serie --</option>
+            </select>
+            <span asp-validation-for="ProcessorGen" class="text-danger"></span>
+        </div>
+        <script type="application/json" id="processorCatalogData">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(GestorEquipos.Models.Catalogs.ProcessorCatalog.Brands))</script>
         <div class="col-md-6">
-            <label asp-for="Processor" class="form-label">Procesador</label>
-            <input asp-for="Processor" class="form-control" />
-            <span asp-validation-for="Processor" class="text-danger"></span>
+            <label asp-for="DiskType" class="form-label">Disco - Tipo</label>
+            <select asp-for="DiskType" class="form-select">
+                <option value="">-- Selecciona --</option>
+                @foreach (var type in GestorEquipos.Models.Catalogs.DiskCatalog.Types)
+                {
+                    <option value="@type">@type</option>
+                }
+            </select>
+            <span asp-validation-for="DiskType" class="text-danger"></span>
         </div>
         <div class="col-md-6">
-            <label asp-for="Disk" class="form-label">Tipo de disco y capacidad</label>
-            <input asp-for="Disk" class="form-control" />
-            <span asp-validation-for="Disk" class="text-danger"></span>
+            <label asp-for="DiskCapacity" class="form-label">Disco - Capacidad</label>
+            <select asp-for="DiskCapacity" class="form-select">
+                <option value="">-- Selecciona --</option>
+                @foreach (var capacity in GestorEquipos.Models.Catalogs.DiskCatalog.Capacities)
+                {
+                    <option value="@capacity">@capacity</option>
+                }
+            </select>
+            <span asp-validation-for="DiskCapacity" class="text-danger"></span>
         </div>
         <div class="col-md-3">
             <label for="desktopTypeBrandFilter" class="form-label">Marca</label>
@@ -163,4 +208,5 @@
     <partial name="_ValidationScriptsPartial" />
     <partial name="_RemoteFieldsScriptsPartial" />
     <partial name="_DesktopTypeFieldsScriptsPartial" />
+    <partial name="_ProcessorDiskFieldsScriptsPartial" />
 }
