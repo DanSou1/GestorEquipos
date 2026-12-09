@@ -3,6 +3,7 @@ using Gestor_Equipos.Data;
 using Gestor_Equipos.Services;
 using Gestor_Equipos.Services.Auth;
 using GestorEquipos.Models;
+using GestorEquipos.Models.Catalogs;
 using GestorEquipos.Models.ViewModels.Desktop;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -163,12 +164,33 @@ namespace Gestor_Equipos.Controllers
                 RemoteSelection = desktop.RemoteId.HasValue ? "keep" : ""
             };
 
+            // Si el equipo ya fue registrado/editado con este mismo catálogo (el texto guardado
+            // calza exacto con alguna combinación), se reconstruyen los selects para que editar
+            // un campo cualquiera (ej. Sistema Operativo) no obligue a re-escoger Procesador/Disco
+            // también. Si no calza (texto libre histórico), los selects quedan en blanco como antes
+            // y se muestra el valor actual como referencia (ver condicionales de ViewBag abajo).
+            var processorParsed = ProcessorCatalog.TryParse(desktop.Processor, out var processorBrand, out var processorFamily, out var processorSeries, out var processorGen);
+            if (processorParsed)
+            {
+                vm.ProcessorBrand = processorBrand;
+                vm.ProcessorFamily = processorFamily;
+                vm.ProcessorSeries = processorSeries;
+                vm.ProcessorGen = processorGen;
+            }
+
+            var diskParsed = DiskCatalog.TryParse(desktop.Disk, out var diskType, out var diskCapacity);
+            if (diskParsed)
+            {
+                vm.DiskType = diskType;
+                vm.DiskCapacity = diskCapacity;
+            }
+
             await PopulateDropdownsAsync();
             ViewBag.DesktopId = id;
             ViewBag.CurrentRemoteId = desktop.RemoteId;
             ViewBag.CurrentRemoteSummary = desktop.Remote is null ? null : BuildRemoteLabel(desktop.Remote);
-            ViewBag.CurrentProcessor = desktop.Processor;
-            ViewBag.CurrentDisk = desktop.Disk;
+            ViewBag.CurrentProcessor = processorParsed ? null : desktop.Processor;
+            ViewBag.CurrentDisk = diskParsed ? null : desktop.Disk;
             return View(vm);
         }
 

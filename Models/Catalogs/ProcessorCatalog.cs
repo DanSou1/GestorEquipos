@@ -48,6 +48,43 @@ namespace GestorEquipos.Models.Catalogs
                 : $"{brand} {family} {series} {gen}";
         }
 
+        // Reconstruye los 4 selects a partir del texto guardado en Desktop.Processor — solo
+        // funciona si ese equipo ya fue registrado/editado con este mismo catálogo (el texto
+        // libre histórico de antes de esta feature nunca va a calzar con ninguna combinación,
+        // y eso es intencional: ver nota en DesktopController.Edit). Comparación sin distinguir
+        // mayúsculas porque DesktopService normaliza Disk (no Processor) con ToUpperInvariant.
+        public static bool TryParse(string? label, out string brand, out string family, out string series, out string gen)
+        {
+            brand = family = series = gen = string.Empty;
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                return false;
+            }
+
+            foreach (var brandOption in Brands)
+            {
+                foreach (var familyOption in brandOption.Families)
+                {
+                    foreach (var seriesOption in familyOption.Series)
+                    {
+                        foreach (var genOption in seriesOption.Gens)
+                        {
+                            if (string.Equals(BuildLabel(brandOption.Value, familyOption.Value, seriesOption.Value, genOption), label, StringComparison.OrdinalIgnoreCase))
+                            {
+                                brand = brandOption.Value;
+                                family = familyOption.Value;
+                                series = seriesOption.Value;
+                                gen = genOption;
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
         private static ProcessorSeriesOption? FindSeries(string brand, string family, string series)
         {
             var brandOption = Brands.FirstOrDefault(b => b.Value == brand);

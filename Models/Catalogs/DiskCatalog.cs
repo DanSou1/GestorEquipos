@@ -25,5 +25,30 @@ namespace GestorEquipos.Models.Catalogs
         }
 
         public static string BuildLabel(string type, string capacity) => $"{type} {capacity}";
+
+        // Ver nota equivalente en ProcessorCatalog.TryParse.
+        public static bool TryParse(string? label, out string type, out string capacity)
+        {
+            type = capacity = string.Empty;
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                return false;
+            }
+
+            foreach (var t in Types)
+            {
+                foreach (var c in Capacities)
+                {
+                    if (string.Equals(BuildLabel(t, c), label, StringComparison.OrdinalIgnoreCase))
+                    {
+                        type = t;
+                        capacity = c;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
     }
 }
