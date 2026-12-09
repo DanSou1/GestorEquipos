@@ -17,7 +17,7 @@ WORKDIR /app
 # PDF con MigraDoc. Ambos paquetes están en el repo "main" de Debian (sin EULA ni descargas
 # externas), a diferencia de ttf-mscorefonts-installer que vive en "contrib".
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fontconfig fonts-liberation fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends fontconfig fonts-liberation fonts-dejavu-core tzdata \
     && fc-cache -f \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 1000 --create-home --shell /usr/sbin/nologin appuser

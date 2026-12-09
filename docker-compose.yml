@@ -5,6 +5,11 @@ services:
       dockerfile: Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      # Sin esto el contenedor corre en UTC (el runtime base no fija zona horaria) y todo lo
+      # que usa DateTime.Now -auditoria, PDFs, vencimiento de reset de clave, horario habil
+      # de Casos TI, apertura de periodos de Mantenimientos Programados- queda 5 horas
+      # adelantado respecto a Colombia. Requiere tzdata instalado en la imagen (ver Dockerfile).
+      TZ: America/Bogota
       # Se conecta al SQL Server que ya corre en el host (SQLEXPRESS, puerto fijo 1433),
       # no a un SQL Server dentro de Docker. host.docker.internal es el nombre especial
       # que Docker Desktop resuelve hacia la máquina anfitriona.
