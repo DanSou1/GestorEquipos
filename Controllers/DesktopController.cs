@@ -364,7 +364,14 @@ namespace Gestor_Equipos.Controllers
                 .OrderBy(b => b)
                 .ToList();
 
-            ViewBag.OSVersions = new SelectList(await _dbContext.OSVersions.ToListAsync(), "Id", "TypeSO");
+            var osVersions = await _dbContext.OSVersions.ToListAsync();
+            ViewBag.OSVersions = new SelectList(
+                osVersions
+                    .OrderBy(o => o.TypeSO)
+                    .ThenBy(o => o.Version)
+                    .Select(o => new { o.Id, Display = $"{o.TypeSO} {o.Version}" }),
+                "Id",
+                "Display");
 
             var rams = await _dbContext.Rams.ToListAsync();
             ViewBag.Rams = new SelectList(
