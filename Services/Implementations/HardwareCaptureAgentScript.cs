@@ -15,11 +15,19 @@ namespace Gestor_Equipos.Services.Implementations
         // Contenido del agente, como si fuera un .ps1 normal — se transforma línea por línea a
         // "echo <línea>" dentro del .bat generado (BuildInstallerBat). $token/$cs/etc. son
         // variables de PowerShell, nunca se expanden aquí (string C# sin interpolación).
+        // ServerCertificateValidationCallback/SkipCertificateCheck: el servidor de pruebas usa
+        // un certificado TLS autofirmado (temporal, ver DEPLOYMENT.md sección 3.3). El navegador
+        // ya aceptó esa excepción al cargar la página, pero Invoke-RestMethod valida el
+        // certificado por su cuenta — sin este bypass, la llamada falla en silencio (el catch de
+        // la última línea) y el técnico nunca ve una respuesta del conector.
         private const string AgentPs1Template = """
             param([string]$Uri)
             $ErrorActionPreference = 'SilentlyContinue'
             if ($Uri -match 'token=([a-fA-F0-9-]+)') { $token = $Matches[1] } else { exit 1 }
             $endpoint = '__BASEURL__/HardwareCapture/Captura'
+            try { [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true } } catch {}
+            $irmParams = @{ Method = 'Post'; ContentType = 'application/json; charset=utf-8'; TimeoutSec = 10 }
+            if ((Get-Command Invoke-RestMethod).Parameters.ContainsKey('SkipCertificateCheck')) { $irmParams['SkipCertificateCheck'] = $true }
             $cs = $null
             $bios = $null
             $cpuName = $null
@@ -83,7 +91,7 @@ namespace Gestor_Equipos.Services.Implementations
                 direccionIPv4 = $ipv4
                 ipEsEstatica = $ipEsEstatica
             } | ConvertTo-Json -Compress
-            try { Invoke-RestMethod -Uri $endpoint -Method Post -Body $body -ContentType 'application/json; charset=utf-8' -TimeoutSec 10 } catch {}
+            try { Invoke-RestMethod -Uri $endpoint -Body $body @irmParams } catch {}
             """;
 
         public static byte[] BuildInstallerBat(string baseUrl)
