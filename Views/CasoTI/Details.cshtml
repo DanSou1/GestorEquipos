@@ -74,14 +74,21 @@
     </div>
 }
 
-@if (Model.RequiereAgendarCita)
+@* RequiereAgendarCita (flujo obligatorio del catálogo) y CitaActiva (agendada vía el toggle
+   opcional de Create, independiente del catálogo) son caminos distintos — una cita puede existir
+   sin que el tipo de caso la exija, así que esta sección se muestra si cualquiera de los dos
+   aplica, para no esconder una cita ya agendada. *@
+@if (Model.RequiereAgendarCita || Model.CitaActiva is not null)
 {
     <div class="app-card p-3 mt-3">
         <h2 class="h5">Cita de soporte TI</h2>
         @if (Model.CitaActiva is not null)
         {
             <p>Agendada para el <strong>@Model.CitaActiva.FechaHora.ToString("dd/MM/yyyy HH:mm")</strong>.</p>
-            <a asp-controller="CitaTI" asp-action="Agendar" asp-route-casoId="@Model.Id" class="btn btn-outline-primary btn-sm">Reprogramar</a>
+            @if (Model.RequiereAgendarCita)
+            {
+                <a asp-controller="CitaTI" asp-action="Agendar" asp-route-casoId="@Model.Id" class="btn btn-outline-primary btn-sm">Reprogramar</a>
+            }
             <form asp-controller="CitaTI" asp-action="Cancelar" method="post" class="d-inline">
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="citaId" value="@Model.CitaActiva.Id" />

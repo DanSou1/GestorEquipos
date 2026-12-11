@@ -21,5 +21,11 @@ namespace GestorEquipos.Models.ViewModels.CasoTI
 
         [MaxLength(4000)]
         public string? Notas { get; set; }
+
+        // Opcional: si el colaborador activó el slider de "agendar cita" y eligió una franja en
+        // el modal de la grilla semanal, viaja aquí como campo oculto. Null = flujo normal sin
+        // cita (a disponibilidad de los técnicos). Deliberadamente independiente de
+        // TipoCaso.RequiereAgendarCita — este camino funciona para cualquier tipo de caso.
+        public DateTime? CitaFechaHora { get; set; }
     }
 }

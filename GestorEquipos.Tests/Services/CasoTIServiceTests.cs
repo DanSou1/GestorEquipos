@@ -49,8 +49,12 @@ namespace GestorEquipos.Tests.Services
             return data.ToArray();
         }
 
-        private static CasoTIService CreateService(MyDbContext db, RecordingEmailService? emailService = null) =>
-            new(db, emailService ?? new RecordingEmailService(), NullLogger<CasoTIService>.Instance);
+        private static CasoTIService CreateService(MyDbContext db, RecordingEmailService? emailService = null)
+        {
+            var email = emailService ?? new RecordingEmailService();
+            var citaTIService = new CitaTIService(db, email, NullLogger<CitaTIService>.Instance);
+            return new CasoTIService(db, email, citaTIService, NullLogger<CasoTIService>.Instance);
+        }
 
         private static int SeedTipoCaso(MyDbContext db, string nombre = "Soporte de impresora")
         {
@@ -101,6 +105,18 @@ namespace GestorEquipos.Tests.Services
             PersonaUserId = personaId,
             TipoCasoId = tipoCasoId
         };
+
+        // Un slot válido lejos en el futuro, inmune a la fecha/hora real en que corra el test.
+        private static DateTime PickFutureSlot()
+        {
+            var day = DateOnly.FromDateTime(DateTime.Now.AddYears(5));
+            while (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+            {
+                day = day.AddDays(1);
+            }
+
+            return AppointmentScheduleRules.GetValidSlotsForDay(day)[0];
+        }
 
         [Fact]
         public async Task CreateAsync_AlwaysLeavesTecnicoUnassigned_RegardlessOfCreatorRole()
@@ -577,9 +593,10 @@ namespace GestorEquipos.Tests.Services
             var caso = await db.CasosTI.SingleAsync(c => c.Id == casoId);
             Assert.Equal(CasoTIEstado.Resuelto, caso.Estado);
             Assert.Equal(tec2Id, caso.TecnicoUserSystemId);
-            // CreateAsync ya notificó a tec1 y tec2 (ambos Técnico en Sistemas activos); el
-            // Resolve agrega una tercera: la de resolución a la persona atendida.
-            Assert.Equal(3, emailService.Sent.Count);
+            // CreateAsync ya notificó a tec1 y tec2 (ambos Técnico en Sistemas activos) y a la
+            // persona (confirmación de creación); el Resolve agrega una cuarta: la de resolución
+            // a la persona atendida.
+            Assert.Equal(4, emailService.Sent.Count);
             Assert.Contains(emailService.Sent, s => s.ToEmail == persona.Email && s.Subject == "Tu caso de soporte TI fue resuelto");
         }
 
@@ -629,9 +646,10 @@ namespace GestorEquipos.Tests.Services
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => service.ResolveAsync(casoId, "Resuelto otra vez", tec1Id, AuthBootstrapper.TecnicoSistemasRoleName, token => $"https://x/{token}"));
 
-            // CreateAsync notificó a tec1 (1 correo) + el primer Resolve (1 correo) = 2; el
-            // segundo intento, al fallar, no debe agregar un tercero.
-            Assert.Equal(2, emailService.Sent.Count);
+            // CreateAsync notificó a tec1 + a la persona (confirmación de creación, 2 correos) +
+            // el primer Resolve (1 correo) = 3; el segundo intento, al fallar, no debe agregar
+            // un cuarto.
+            Assert.Equal(3, emailService.Sent.Count);
         }
 
         [Fact]
@@ -655,9 +673,10 @@ namespace GestorEquipos.Tests.Services
             Assert.NotNull(caso.RatingToken);
             Assert.NotEqual(Guid.Empty, caso.RatingToken!.Value);
 
-            // CreateAsync notificó a tec1 (1 correo) + la resolución a la persona (otro) = 2.
-            Assert.Equal(2, emailService.Sent.Count);
-            var resolutionEmail = Assert.Single(emailService.Sent, s => s.ToEmail == persona.Email);
+            // CreateAsync notificó a tec1 + a la persona (confirmación de creación, 2 correos) +
+            // la resolución a la persona (otro) = 3.
+            Assert.Equal(3, emailService.Sent.Count);
+            var resolutionEmail = Assert.Single(emailService.Sent, s => s.ToEmail == persona.Email && s.Subject == "Tu caso de soporte TI fue resuelto");
             Assert.Contains(caso.RatingToken.Value.ToString(), resolutionEmail.BodyHtml);
         }
 
@@ -1233,6 +1252,153 @@ namespace GestorEquipos.Tests.Services
             return caso.Id;
         }
 
+        private static async Task<int> SeedResolvedCasoWithCitaAsync(
+            MyDbContext db, int tecnicoId, int personaId, int tipoCasoId,
+            DateTime createdAtUtc, DateTime citaFechaHora, DateTime resolvedAtUtc, CitaTIEstado citaEstado = CitaTIEstado.Programada)
+        {
+            var casoId = await SeedResolvedCasoAsync(db, tecnicoId, personaId, tipoCasoId, createdAtUtc, resolvedAtUtc);
+            db.CitasTI.Add(new CitaTI
+            {
+                CasoTIId = casoId,
+                FechaHora = citaFechaHora,
+                DurationMinutes = AppointmentScheduleRules.SlotDurationMinutes,
+                Estado = citaEstado,
+                CreatedAtUtc = createdAtUtc,
+                CreatedByUserSystemId = tecnicoId
+            });
+            await db.SaveChangesAsync();
+            return casoId;
+        }
+
+        [Fact]
+        public async Task GetStatsAsync_UsesCitaFechaHora_AsResolutionStartWhenCasoHasScheduledAppointment()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db, "Formateo de equipo");
+            var service = CreateService(db);
+
+            // Creado días antes de la cita pactada — si el cálculo usara CreatedAtUtc, el
+            // promedio sería de varios días; usando la cita, son solo 30 minutos.
+            var creadoUtc = new DateTime(2026, 1, 1, 14, 0, 0, DateTimeKind.Utc);
+            var citaUtc = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc); // lunes 09:00 Bogotá
+            var resueltoUtc = citaUtc.AddMinutes(30);
+            await SeedResolvedCasoWithCitaAsync(db, tecId, persona.Id, tipoCasoId, creadoUtc, citaUtc, resueltoUtc);
+
+            var stats = await service.GetStatsAsync(tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName, null, CasoTIGranularidad.DiaSemana, null, null);
+
+            var index = stats.PieChart.Labels.IndexOf("Formateo de equipo");
+            Assert.Equal("30 min", stats.PieAvgResolutionLabels[index]);
+        }
+
+        [Fact]
+        public async Task GetStatsAsync_FallsBackToCreatedAtUtc_WhenCitaWasCancelledWithoutRescheduling()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db, "Formateo de equipo");
+            var service = CreateService(db);
+
+            // Mismo caso frontera viernes-noche -> lunes-mañana ya validado en otro test (60
+            // minutos hábiles), pero con una cita CANCELADA sin reprogramar — debe ignorarse y
+            // caer de vuelta a CreatedAtUtc.
+            var creadoUtc = new DateTime(2026, 1, 2, 23, 0, 0, DateTimeKind.Utc);
+            var resueltoUtc = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc);
+            var citaUtc = new DateTime(2026, 1, 5, 15, 0, 0, DateTimeKind.Utc);
+            await SeedResolvedCasoWithCitaAsync(db, tecId, persona.Id, tipoCasoId, creadoUtc, citaUtc, resueltoUtc, CitaTIEstado.Cancelada);
+
+            var stats = await service.GetStatsAsync(tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName, null, CasoTIGranularidad.DiaSemana, null, null);
+
+            var index = stats.PieChart.Labels.IndexOf("Formateo de equipo");
+            Assert.Equal("1h 0m", stats.PieAvgResolutionLabels[index]);
+        }
+
+        [Fact]
+        public async Task GetStatsAsync_ClampsToZero_WhenResolvedBeforeScheduledAppointmentTime()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db, "Formateo de equipo");
+            var service = CreateService(db);
+
+            // El técnico resolvió el caso de forma remota antes de la hora de la cita pactada —
+            // la resta daría negativo; debe quedar en 0, no negativo.
+            var creadoUtc = new DateTime(2026, 1, 5, 13, 0, 0, DateTimeKind.Utc);
+            var resueltoUtc = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc); // 09:00 Bogotá
+            var citaUtc = new DateTime(2026, 1, 5, 15, 0, 0, DateTimeKind.Utc); // 10:00 Bogotá, después de resuelto
+            await SeedResolvedCasoWithCitaAsync(db, tecId, persona.Id, tipoCasoId, creadoUtc, citaUtc, resueltoUtc);
+
+            var stats = await service.GetStatsAsync(tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName, null, CasoTIGranularidad.DiaSemana, null, null);
+
+            var index = stats.PieChart.Labels.IndexOf("Formateo de equipo");
+            Assert.Equal("0 min", stats.PieAvgResolutionLabels[index]);
+        }
+
+        [Fact]
+        public async Task GetRatingsAsync_UsesCitaFechaHora_AsResolutionStartWhenCasoHasScheduledAppointment()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, _) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            var creadoUtc = new DateTime(2026, 1, 1, 14, 0, 0, DateTimeKind.Utc);
+            var citaUtc = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc);
+            var resueltoUtc = citaUtc.AddMinutes(30);
+            await SeedResolvedCasoWithCitaAsync(db, tecId, persona.Id, tipoCasoId, creadoUtc, citaUtc, resueltoUtc);
+
+            var ratings = await service.GetRatingsAsync(tecId, 0, AuthBootstrapper.TecnicoSistemasRoleName, null);
+
+            var resumen = ratings.Resumen.Single(r => r.TecnicoUserSystemId == tecId);
+            Assert.Equal(30, resumen.TiempoPromedioResolucionMinutos);
+            Assert.Equal("30 min", resumen.TiempoPromedioResolucionLabel);
+        }
+
+        [Fact]
+        public async Task GetRatingsAsync_FallsBackToCreatedAtUtc_WhenCitaWasCancelledWithoutRescheduling()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, _) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            var creadoUtc = new DateTime(2026, 1, 2, 23, 0, 0, DateTimeKind.Utc);
+            var resueltoUtc = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc);
+            var citaUtc = new DateTime(2026, 1, 5, 15, 0, 0, DateTimeKind.Utc);
+            await SeedResolvedCasoWithCitaAsync(db, tecId, persona.Id, tipoCasoId, creadoUtc, citaUtc, resueltoUtc, CitaTIEstado.Cancelada);
+
+            var ratings = await service.GetRatingsAsync(tecId, 0, AuthBootstrapper.TecnicoSistemasRoleName, null);
+
+            var resumen = ratings.Resumen.Single(r => r.TecnicoUserSystemId == tecId);
+            Assert.Equal(60, resumen.TiempoPromedioResolucionMinutos);
+            Assert.Equal("1h 0m", resumen.TiempoPromedioResolucionLabel);
+        }
+
+        [Fact]
+        public async Task GetRatingsAsync_ClampsToZero_WhenResolvedBeforeScheduledAppointmentTime()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, _) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            var creadoUtc = new DateTime(2026, 1, 5, 13, 0, 0, DateTimeKind.Utc);
+            var resueltoUtc = new DateTime(2026, 1, 5, 14, 0, 0, DateTimeKind.Utc);
+            var citaUtc = new DateTime(2026, 1, 5, 15, 0, 0, DateTimeKind.Utc);
+            await SeedResolvedCasoWithCitaAsync(db, tecId, persona.Id, tipoCasoId, creadoUtc, citaUtc, resueltoUtc);
+
+            var ratings = await service.GetRatingsAsync(tecId, 0, AuthBootstrapper.TecnicoSistemasRoleName, null);
+
+            var resumen = ratings.Resumen.Single(r => r.TecnicoUserSystemId == tecId);
+            Assert.Equal(0, resumen.TiempoPromedioResolucionMinutos);
+        }
+
         [Fact]
         public async Task GetStatsAsync_PieChart_IncludesAverageResolutionTimePerTipo()
         {
@@ -1500,9 +1666,11 @@ namespace GestorEquipos.Tests.Services
                 tec1Id, tec1Persona.Id, AuthBootstrapper.TecnicoSistemasRoleName,
                 id => $"https://assetops.local/CasoTI/Details/{id}");
 
-            Assert.Equal(2, emailService.Sent.Count);
+            // 2 técnicos activos + la confirmación de creación al dueño del caso.
+            Assert.Equal(3, emailService.Sent.Count);
             Assert.Contains(emailService.Sent, s => s.ToEmail == "tec1@empresa.local");
             Assert.Contains(emailService.Sent, s => s.ToEmail == "tec2@empresa.local");
+            Assert.Contains(emailService.Sent, s => s.ToEmail == persona.Email);
             Assert.All(emailService.Sent, s => Assert.Contains("No enciende el equipo", s.BodyHtml));
             Assert.All(emailService.Sent, s => Assert.Contains("Formateo de equipo", s.BodyHtml));
             Assert.All(emailService.Sent, s => Assert.Contains($"https://assetops.local/CasoTI/Details/{casoId}", s.BodyHtml));
@@ -1526,8 +1694,11 @@ namespace GestorEquipos.Tests.Services
 
             await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecActivoId, tecActivoPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
 
-            var sent = Assert.Single(emailService.Sent);
-            Assert.Equal("tecactivo@empresa.local", sent.ToEmail);
+            // El técnico activo + la confirmación de creación al dueño del caso; nada para
+            // admin/auditor/técnico inactivo.
+            Assert.Equal(2, emailService.Sent.Count);
+            Assert.Contains(emailService.Sent, s => s.ToEmail == "tecactivo@empresa.local");
+            Assert.Contains(emailService.Sent, s => s.ToEmail == persona.Email);
         }
 
         [Fact]
@@ -1559,8 +1730,155 @@ namespace GestorEquipos.Tests.Services
 
             await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
 
+            Assert.Equal(2, emailService.Sent.Count);
+            Assert.All(emailService.Sent, s => Assert.DoesNotContain("href", s.BodyHtml));
+        }
+
+        [Fact]
+        public async Task CreateAsync_NotifiesColaboradorOwner_WithConfirmation()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db, "Formateo de equipo");
+            var emailService = new RecordingEmailService();
+            var service = CreateService(db, emailService);
+
+            var casoId = await service.CreateAsync(
+                NewVm(persona.Id, tipoCasoId, asunto: "No enciende el equipo"),
+                tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName,
+                id => $"https://assetops.local/CasoTI/Details/{id}");
+
+            var confirmacion = Assert.Single(emailService.Sent, s => s.ToEmail == persona.Email);
+            Assert.Equal("Registramos tu caso de soporte TI", confirmacion.Subject);
+            Assert.Contains("No enciende el equipo", confirmacion.BodyHtml);
+            Assert.Contains("Formateo de equipo", confirmacion.BodyHtml);
+            Assert.Contains($"https://assetops.local/CasoTI/Details/{casoId}", confirmacion.BodyHtml);
+        }
+
+        [Fact]
+        public async Task CreateAsync_NotifiesColaboradorOwner_EvenWhenCreatedByColaboradorItself()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var emailService = new RecordingEmailService();
+            var service = CreateService(db, emailService);
+
+            await service.CreateAsync(NewVm(persona.Id, tipoCasoId), 1, persona.Id, AuthBootstrapper.ColaboradorRoleName);
+
+            var confirmacion = Assert.Single(emailService.Sent, s => s.ToEmail == persona.Email);
+            Assert.Equal("Registramos tu caso de soporte TI", confirmacion.Subject);
+        }
+
+        [Fact]
+        public async Task CreateAsync_SkipsColaboradorNotification_WhenPersonaHasNoEmail()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = new Users { Name = "SinCorreo", LastName = "Apellido", Email = "", EmailTeams = "" };
+            db.Users.Add(persona);
+            await db.SaveChangesAsync();
+            var tipoCasoId = SeedTipoCaso(db);
+            var emailService = new RecordingEmailService();
+            var service = CreateService(db, emailService);
+
+            await service.CreateAsync(NewVm(persona.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            // Solo el aviso al técnico — la confirmación al dueño se omite sin error por falta
+            // de correo, sin bloquear la creación.
             var sent = Assert.Single(emailService.Sent);
-            Assert.DoesNotContain("href", sent.BodyHtml);
+            Assert.Equal("tec1@empresa.local", sent.ToEmail);
+        }
+
+        [Fact]
+        public async Task CreateAsync_WithCitaFechaHora_CreatesCasoAndCitaAtomically()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            // Deliberadamente sin RequiereAgendarCita: el toggle opcional funciona para
+            // cualquier tipo de caso, independiente del catálogo.
+            var tipoCasoId = SeedTipoCaso(db);
+            var emailService = new RecordingEmailService();
+            var service = CreateService(db, emailService);
+            var slot = PickFutureSlot();
+
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.CitaFechaHora = slot;
+
+            var casoId = await service.CreateAsync(vm, tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+
+            Assert.True(db.CasosTI.Any(c => c.Id == casoId));
+            var cita = await db.CitasTI.SingleAsync(c => c.CasoTIId == casoId);
+            Assert.Equal(slot, cita.FechaHora);
+            Assert.Equal(CitaTIEstado.Programada, cita.Estado);
+            Assert.Contains(emailService.Sent, s => s.ToEmail == persona.Email && s.Subject == "Cita de soporte TI confirmada");
+        }
+
+        [Fact]
+        public async Task CreateAsync_WithCitaFechaHora_SlotAlreadyTaken_ThrowsAndDoesNotCreateCase()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var personaExistente = SeedPersonaAtendida(db, "PersonaExistente");
+            var personaNueva = SeedPersonaAtendida(db, "PersonaNueva");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+            var slot = PickFutureSlot();
+
+            // Otro caso ya reservó ese slot.
+            var otroCasoId = await service.CreateAsync(NewVm(personaExistente.Id, tipoCasoId), tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName);
+            var citaTIService = new CitaTIService(db, new RecordingEmailService(), NullLogger<CitaTIService>.Instance);
+            await citaTIService.ScheduleWithinTransactionAsync(otroCasoId, slot, tecId);
+
+            var vm = NewVm(personaNueva.Id, tipoCasoId);
+            vm.CitaFechaHora = slot;
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateAsync(vm, tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName));
+
+            // No debe quedar una segunda cita para ese slot. Nota: contra SQL Server real, la
+            // transacción Serializable también revierte el CasoTI recién insertado (ver
+            // comentario en CasoTIService.CreateAsync); el proveedor InMemory usado en estos
+            // tests no soporta rollback real de un SaveChangesAsync ya ejecutado antes del throw,
+            // así que aquí solo se verifica lo que SÍ es observable bajo InMemory.
+            Assert.Single(db.CitasTI.Where(c => c.FechaHora == slot && c.Estado == CitaTIEstado.Programada));
+        }
+
+        [Fact]
+        public async Task CreateAsync_WithCitaFechaHora_PastSlot_ThrowsAndDoesNotCreateCase()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.CitaFechaHora = DateTime.Now.AddDays(-1);
+
+            var casosAntes = db.CasosTI.Count();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateAsync(vm, tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName));
+
+            Assert.Equal(casosAntes, db.CasosTI.Count());
+        }
+
+        [Fact]
+        public async Task CreateAsync_WithCitaFechaHora_MisalignedSlot_ThrowsAndDoesNotCreateCase()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var (tecId, tecPersona) = SeedTecnico(db, "tec1", AuthBootstrapper.TecnicoSistemasRoleName);
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db);
+            var service = CreateService(db);
+
+            var vm = NewVm(persona.Id, tipoCasoId);
+            vm.CitaFechaHora = PickFutureSlot().AddMinutes(15);
+
+            var casosAntes = db.CasosTI.Count();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateAsync(vm, tecId, tecPersona.Id, AuthBootstrapper.TecnicoSistemasRoleName));
+
+            Assert.Equal(casosAntes, db.CasosTI.Count());
         }
     }
 }

@@ -82,6 +82,22 @@ namespace Gestor_Equipos.Controllers
             return RedirectToAction("Details", "CasoTI", new { id = casoId });
         }
 
+        // Disponibilidad semanal para el toggle opcional de CasoTI/Create.cshtml, donde el caso
+        // aún no existe. Lectura pura, sin antiforgery.
+        public async Task<IActionResult> WeekAvailability(DateOnly? week = null)
+        {
+            try
+            {
+                var vm = await _citaTIService.GetWeekAvailabilityAsync(
+                    week ?? DateOnly.FromDateTime(DateTime.Now), GetCurrentRole(), HttpContext.RequestAborted);
+                return Json(vm);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(ex.Message);
+            }
+        }
+
         [Authorize(Roles = AuthBootstrapper.AdminOrTecnicoRoles)]
         public async Task<IActionResult> Agenda()
         {

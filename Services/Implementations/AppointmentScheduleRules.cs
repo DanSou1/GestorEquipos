@@ -7,14 +7,15 @@ namespace Gestor_Equipos.Services.Implementations
     {
         public const int SlotDurationMinutes = 60;
 
-        public static readonly TimeOnly WorkDayStart = new(8, 0);
-        public static readonly TimeOnly WorkDayEnd = new(16, 0);
+        public static readonly TimeOnly WorkDayStart = new(8, 30);
+        public static readonly TimeOnly WorkDayEnd = new(16, 30);
         public static readonly TimeOnly LunchStart = new(12, 30);
         public static readonly TimeOnly LunchEnd = new(14, 0);
 
         // Vacío sábado/domingo. De lo contrario, cada SlotDurationMinutes desde WorkDayStart
         // hasta que el slot termine <= WorkDayEnd, excluyendo cualquiera que se solape con el
-        // almuerzo. Con los valores por defecto produce 08:00, 09:00, 10:00, 11:00, 14:00, 15:00.
+        // almuerzo. Con los valores por defecto produce 08:30, 09:30, 10:30, 11:30, 14:30, 15:30
+        // (el último termina exactamente a las 16:30, sin hueco).
         public static IReadOnlyList<DateTime> GetValidSlotsForDay(DateOnly day)
         {
             if (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)

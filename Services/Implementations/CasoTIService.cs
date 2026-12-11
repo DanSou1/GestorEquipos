@@ -23,12 +23,14 @@ namespace Gestor_Equipos.Services.Implementations
 
         private readonly MyDbContext _dbContext;
         private readonly IEmailService _emailService;
+        private readonly ICitaTIService _citaTIService;
         private readonly ILogger<CasoTIService> _logger;
 
-        public CasoTIService(MyDbContext dbContext, IEmailService emailService, ILogger<CasoTIService> logger)
+        public CasoTIService(MyDbContext dbContext, IEmailService emailService, ICitaTIService citaTIService, ILogger<CasoTIService> logger)
         {
             _dbContext = dbContext;
             _emailService = emailService;
+            _citaTIService = citaTIService;
             _logger = logger;
         }
 
@@ -93,14 +95,59 @@ namespace Gestor_Equipos.Services.Implementations
                 caso.FotoContentType = contentType;
             }
 
-            _dbContext.CasosTI.Add(caso);
-            await _dbContext.SaveChangesAsync(ct);
+            if (vm.CitaFechaHora.HasValue)
+            {
+                // Camino opcional del toggle de agenda — deliberadamente sin validar
+                // tipoCaso.RequiereAgendarCita, ya que este flujo es independiente del catálogo y
+                // está disponible para cualquier tipo de caso.
+                var fechaHora = vm.CitaFechaHora.Value;
+                if (fechaHora <= DateTime.Now)
+                {
+                    throw new InvalidOperationException("No puedes agendar una cita en el pasado.");
+                }
+
+                if (!AppointmentScheduleRules.IsValidSlotStart(fechaHora))
+                {
+                    throw new InvalidOperationException("Selecciona un horario válido dentro del horario de atención (lunes a viernes, 8:30 a 16:30, excepto el almuerzo de 12:30 a 14:00).");
+                }
+
+                var strategy = _dbContext.Database.CreateExecutionStrategy();
+                await strategy.ExecuteAsync(async () =>
+                {
+                    await using var transaction = await _dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+
+                    _dbContext.CasosTI.Add(caso);
+                    await _dbContext.SaveChangesAsync(ct);
+
+                    // Si el slot ya fue tomado por otro colaborador entre que se abrió el modal y
+                    // este submit, esto lanza y revierte TODA la transacción — el CasoTI recién
+                    // insertado también se descarta, para no dejar un caso creado a medias sin su
+                    // cita (ver CasoTIController.Create, que re-renderiza el formulario con el
+                    // error). Nota: el proveedor InMemory usado en los tests no revierte un
+                    // SaveChangesAsync ya ejecutado antes de un throw posterior en la misma
+                    // transacción — contra SQL Server real sí lo hace.
+                    await _citaTIService.ScheduleWithinTransactionAsync(caso.Id, fechaHora, actingUserSystemId, ct);
+
+                    await transaction.CommitAsync(ct);
+                });
+            }
+            else
+            {
+                _dbContext.CasosTI.Add(caso);
+                await _dbContext.SaveChangesAsync(ct);
+            }
 
             // UX-09: notificar a los técnicos es un aviso best-effort, no un requisito para que el
             // caso quede creado — a diferencia de ResolveAsync/CreateUserWithLoginAsync (donde el
             // correo es la razón de ser de la operación), aquí un SMTP caído o un técnico con
             // correo inválido no debe bloquear a quien está reportando un problema real.
             await NotifyTecnicosAsync(caso, persona, tipoCaso.Nombre, buildCaseUrl, ct);
+            await NotifyColaboradorCaseCreatedAsync(caso, persona, tipoCaso.Nombre, buildCaseUrl, ct);
+
+            if (vm.CitaFechaHora.HasValue)
+            {
+                await _citaTIService.NotifyCitaScheduledAsync(caso.Id, buildCaseUrl, ct);
+            }
 
             return caso.Id;
         }
@@ -147,6 +194,48 @@ namespace Gestor_Equipos.Services.Implementations
                 <p><strong>Asunto:</strong> {asunto}<br/>
                 <strong>Persona:</strong> {personaNombre}<br/>
                 <strong>Tipo:</strong> {tipoCasoNombre}</p>
+                {enlace}
+                """;
+        }
+
+        // Confirmación best-effort al dueño del caso (persona atendida) de que quedó registrado —
+        // mismo criterio que NotifyTecnicosAsync: un SMTP caído o un correo inválido no debe
+        // bloquear la creación. Se envía sin importar quién creó el caso (el propio Colaborador o
+        // un Técnico/Admin en su nombre).
+        private async Task NotifyColaboradorCaseCreatedAsync(CasoTI caso, Users persona, string tipoCasoNombre, Func<int, string>? buildCaseUrl, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(persona.Email))
+            {
+                return;
+            }
+
+            try
+            {
+                var personaNombre = $"{persona.Name} {persona.LastName}";
+                var body = BuildCaseCreatedColaboradorEmailBody(personaNombre, caso.Asunto ?? "(sin asunto)", tipoCasoNombre, buildCaseUrl?.Invoke(caso.Id));
+                await _emailService.SendAsync(
+                    persona.Email,
+                    personaNombre,
+                    "Registramos tu caso de soporte TI",
+                    body,
+                    Array.Empty<EmailAttachment>(),
+                    ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "No se pudo notificar al colaborador la creación del caso {CasoId}.", caso.Id);
+            }
+        }
+
+        private static string BuildCaseCreatedColaboradorEmailBody(string personaNombre, string asunto, string tipoCasoNombre, string? caseUrl)
+        {
+            var enlace = caseUrl is null ? "" : $"""<p><a href="{caseUrl}">Ver el caso</a></p>""";
+            return $"""
+                <p>Hola {personaNombre},</p>
+                <p>Registramos tu caso de soporte TI:</p>
+                <p><strong>Asunto:</strong> {asunto}<br/>
+                <strong>Tipo:</strong> {tipoCasoNombre}</p>
+                <p>Te avisaremos cuando un técnico lo tome y cuando quede resuelto.</p>
                 {enlace}
                 """;
         }
@@ -552,8 +641,10 @@ namespace Gestor_Equipos.Services.Implementations
             }
 
             var casos = await query
-                .Select(c => new { c.Fecha, TipoCasoNombre = c.TipoCaso.Nombre, c.CreatedAtUtc, c.ResolvedAtUtc })
+                .Select(c => new { c.Id, c.Fecha, TipoCasoNombre = c.TipoCaso.Nombre, c.CreatedAtUtc, c.ResolvedAtUtc })
                 .ToListAsync(ct);
+
+            var citaInicioPorCaso = await GetCitaInicioPorCasoAsync(casos.Select(c => c.Id), ct);
 
             var vm = new CasoTIStatsViewModel
             {
@@ -570,7 +661,9 @@ namespace Gestor_Equipos.Services.Implementations
                 {
                     var resueltos = g.Where(c => c.ResolvedAtUtc.HasValue).ToList();
                     double? avgMinutos = resueltos.Count > 0
-                        ? resueltos.Average(c => CasoTIBusinessHoursCalculator.BusinessMinutesBetween(c.CreatedAtUtc, c.ResolvedAtUtc!.Value))
+                        ? resueltos.Average(c => Math.Max(0, CasoTIBusinessHoursCalculator.BusinessMinutesBetween(
+                            citaInicioPorCaso.TryGetValue(c.Id, out var citaFecha) ? citaFecha : c.CreatedAtUtc,
+                            c.ResolvedAtUtc!.Value)))
                         : null;
                     return new { Tipo = g.Key, Count = g.Count(), AvgMinutos = avgMinutos };
                 })
@@ -596,6 +689,7 @@ namespace Gestor_Equipos.Services.Implementations
                 .Where(c => c.Estado == CasoTIEstado.Resuelto);
 
             var casos = await query.ToListAsync(ct);
+            var citaInicioPorCaso = await GetCitaInicioPorCasoAsync(casos.Select(c => c.Id), ct);
 
             var tecnicoGroups = casos
                 .Where(c => c.TecnicoUserSystemId.HasValue)
@@ -607,7 +701,9 @@ namespace Gestor_Equipos.Services.Implementations
                 {
                     var calificados = g.Where(c => c.RatingValue.HasValue).ToList();
                     var resueltosConTiempo = g.Where(c => c.ResolvedAtUtc.HasValue)
-                        .Select(c => CasoTIBusinessHoursCalculator.BusinessMinutesBetween(c.CreatedAtUtc, c.ResolvedAtUtc!.Value))
+                        .Select(c => Math.Max(0, CasoTIBusinessHoursCalculator.BusinessMinutesBetween(
+                            citaInicioPorCaso.TryGetValue(c.Id, out var citaFecha) ? citaFecha : c.CreatedAtUtc,
+                            c.ResolvedAtUtc!.Value)))
                         .ToList();
                     double? avgMinutos = resueltosConTiempo.Count > 0 ? resueltosConTiempo.Average() : null;
                     return new CasoTITecnicoRatingSummary
@@ -773,6 +869,23 @@ namespace Gestor_Equipos.Services.Implementations
                     };
                 }
             }
+        }
+
+        // Diccionario CasoTIId -> FechaHora de la cita Programada (si la hay), usado para que las
+        // estadísticas de tiempo de resolución arranquen desde la hora pactada en vez de
+        // CreatedAtUtc cuando el colaborador agendó cita. Una sola query, sin N+1 (mismo truco que
+        // "latestAssignationIdByDesktop" en UserAdminService). Solo contiene Estado==Programada,
+        // así que una cita cancelada sin reprogramar cae de vuelta a CreatedAtUtc automáticamente
+        // — "sigue el flujo normal" cuando no hay cita activa. El Math.Max(0, ...) en los
+        // callers cubre el caso borde de que el caso se resuelva antes de la hora pactada (una
+        // duración negativa no representa nada útil y distorsionaría el promedio más que contarla
+        // como 0).
+        private async Task<Dictionary<int, DateTime>> GetCitaInicioPorCasoAsync(IEnumerable<int> casoIds, CancellationToken ct)
+        {
+            var ids = casoIds.ToList();
+            return await _dbContext.CitasTI
+                .Where(c => c.Estado == CitaTIEstado.Programada && ids.Contains(c.CasoTIId))
+                .ToDictionaryAsync(c => c.CasoTIId, c => c.FechaHora, ct);
         }
 
         private static IQueryable<CasoTI> ApplyRoleScope(IQueryable<CasoTI> query, int actingUserSystemId, int actingUsersId, string actingUserRole, int? tecnicoFilterUserSystemId)

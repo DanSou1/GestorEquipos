@@ -70,6 +70,53 @@ namespace Gestor_Equipos.Services.Implementations
             return vm;
         }
 
+        public async Task<CitaTIWeekAvailabilityViewModel> GetWeekAvailabilityAsync(
+            DateOnly weekStart, string actingUserRole, CancellationToken ct = default)
+        {
+            if (actingUserRole == AuthBootstrapper.AuditorRoleName)
+            {
+                throw new InvalidOperationException("No tienes permiso para agendar citas.");
+            }
+
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var currentWeekMonday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+            var monday = weekStart.AddDays(-(((int)weekStart.DayOfWeek + 6) % 7));
+            if (monday < currentWeekMonday)
+            {
+                // No se permite navegar a semanas pasadas — no hay nada que agendar ahí.
+                monday = currentWeekMonday;
+            }
+
+            var friday = monday.AddDays(4);
+            var rangeEndExclusive = friday.AddDays(1).ToDateTime(TimeOnly.MinValue);
+
+            var reservedSlots = await _dbContext.CitasTI
+                .Where(c => c.Estado == CitaTIEstado.Programada
+                    && c.FechaHora >= monday.ToDateTime(TimeOnly.MinValue)
+                    && c.FechaHora < rangeEndExclusive)
+                .Select(c => c.FechaHora)
+                .ToListAsync(ct);
+            var reservedSet = reservedSlots.ToHashSet();
+
+            var vm = new CitaTIWeekAvailabilityViewModel { WeekStart = monday, WeekEnd = friday };
+
+            for (var day = monday; day <= friday; day = day.AddDays(1))
+            {
+                var slotsOfDay = AppointmentScheduleRules.GetValidSlotsForDay(day)
+                    .Where(s => s > DateTime.Now)
+                    .Select(s => new CitaTISlotViewModel { FechaHora = s, Disponible = !reservedSet.Contains(s) })
+                    .ToList();
+
+                vm.Dias.Add(new CitaTIAvailableDayViewModel { Dia = day, Slots = slotsOfDay });
+            }
+
+            vm.PrevWeekStart = monday.AddDays(-7).ToString("yyyy-MM-dd");
+            vm.NextWeekStart = monday.AddDays(7).ToString("yyyy-MM-dd");
+            vm.CanGoToPrevWeek = monday > currentWeekMonday;
+
+            return vm;
+        }
+
         public async Task<int> ScheduleAsync(
             int casoId, DateTime fechaHora, int actingUserSystemId, int actingUsersId, string actingUserRole,
             Func<int, string>? buildCaseUrl = null, CancellationToken ct = default)
@@ -105,7 +152,7 @@ namespace Gestor_Equipos.Services.Implementations
             if (!AppointmentScheduleRules.IsValidSlotStart(fechaHora))
             {
                 throw new InvalidOperationException(
-                    "Selecciona un horario válido dentro del horario de atención (lunes a viernes, 8:00 a 16:00, excepto el almuerzo de 12:30 a 14:00).");
+                    "Selecciona un horario válido dentro del horario de atención (lunes a viernes, 8:30 a 16:30, excepto el almuerzo de 12:30 a 14:00).");
             }
 
             var citaId = 0;
@@ -113,47 +160,61 @@ namespace Gestor_Equipos.Services.Implementations
             await strategy.ExecuteAsync(async () =>
             {
                 await using var transaction = await _dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
-
-                // Si el caso ya tiene una cita activa, esto es una reprogramación: se cancela y
-                // se persiste antes de comprobar disponibilidad, para que el chequeo de abajo
-                // nunca confunda el slot anterior de este mismo caso con uno "tomado por otro".
-                var citaExistente = await _dbContext.CitasTI
-                    .SingleOrDefaultAsync(c => c.CasoTIId == casoId && c.Estado == CitaTIEstado.Programada, ct);
-                if (citaExistente is not null)
-                {
-                    citaExistente.Estado = CitaTIEstado.Cancelada;
-                    await _dbContext.SaveChangesAsync(ct);
-                }
-
-                var yaReservado = await _dbContext.CitasTI
-                    .AnyAsync(c => c.FechaHora == fechaHora && c.Estado == CitaTIEstado.Programada, ct);
-                if (yaReservado)
-                {
-                    throw new InvalidOperationException("Ese horario ya fue reservado por otra persona. Elige otro.");
-                }
-
-                var cita = new CitaTI
-                {
-                    CasoTIId = casoId,
-                    FechaHora = fechaHora,
-                    DurationMinutes = AppointmentScheduleRules.SlotDurationMinutes,
-                    Estado = CitaTIEstado.Programada,
-                    CreatedAtUtc = DateTime.UtcNow,
-                    CreatedByUserSystemId = actingUserSystemId
-                };
-                _dbContext.CitasTI.Add(cita);
-                await _dbContext.SaveChangesAsync(ct);
-
+                citaId = await ScheduleWithinTransactionAsync(casoId, fechaHora, actingUserSystemId, ct);
                 await transaction.CommitAsync(ct);
-                citaId = cita.Id;
             });
 
             // Best-effort: la cita ya quedó persistida y visible para el mismo usuario en
             // cualquier momento — el correo es cortesía, no el único canal (a diferencia del
             // RatingToken en CasoTIService.ResolveAsync), así que un fallo no revierte nada.
-            await NotifyScheduledAsync(caso, fechaHora, buildCaseUrl, ct);
+            await NotifyCitaScheduledAsync(casoId, buildCaseUrl, ct);
 
             return citaId;
+        }
+
+        public async Task<int> ScheduleWithinTransactionAsync(int casoId, DateTime fechaHora, int actingUserSystemId, CancellationToken ct = default)
+        {
+            // Si el caso ya tiene una cita activa, esto es una reprogramación: se cancela y
+            // se persiste antes de comprobar disponibilidad, para que el chequeo de abajo
+            // nunca confunda el slot anterior de este mismo caso con uno "tomado por otro".
+            var citaExistente = await _dbContext.CitasTI
+                .SingleOrDefaultAsync(c => c.CasoTIId == casoId && c.Estado == CitaTIEstado.Programada, ct);
+            if (citaExistente is not null)
+            {
+                citaExistente.Estado = CitaTIEstado.Cancelada;
+                await _dbContext.SaveChangesAsync(ct);
+            }
+
+            var yaReservado = await _dbContext.CitasTI
+                .AnyAsync(c => c.FechaHora == fechaHora && c.Estado == CitaTIEstado.Programada, ct);
+            if (yaReservado)
+            {
+                throw new InvalidOperationException("Ese horario ya fue reservado por otra persona. Elige otro.");
+            }
+
+            var cita = new CitaTI
+            {
+                CasoTIId = casoId,
+                FechaHora = fechaHora,
+                DurationMinutes = AppointmentScheduleRules.SlotDurationMinutes,
+                Estado = CitaTIEstado.Programada,
+                CreatedAtUtc = DateTime.UtcNow,
+                CreatedByUserSystemId = actingUserSystemId
+            };
+            _dbContext.CitasTI.Add(cita);
+            await _dbContext.SaveChangesAsync(ct);
+
+            return cita.Id;
+        }
+
+        public async Task NotifyCitaScheduledAsync(int casoId, Func<int, string>? buildCaseUrl, CancellationToken ct = default)
+        {
+            var caso = await _dbContext.CasosTI.Include(c => c.Persona).SingleAsync(c => c.Id == casoId, ct);
+            var cita = await _dbContext.CitasTI
+                .Where(c => c.CasoTIId == casoId && c.Estado == CitaTIEstado.Programada)
+                .SingleAsync(ct);
+
+            await NotifyScheduledAsync(caso, cita.FechaHora, buildCaseUrl, ct);
         }
 
         public async Task CancelAsync(

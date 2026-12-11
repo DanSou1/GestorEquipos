@@ -15,11 +15,11 @@ namespace GestorEquipos.Tests.Services
         {
             var slots = AppointmentScheduleRules.GetValidSlotsForDay(Monday);
 
-            var expectedHours = new[] { 8, 9, 10, 11, 14, 15 };
-            Assert.Equal(expectedHours.Length, slots.Count);
-            for (var i = 0; i < expectedHours.Length; i++)
+            var expected = new[] { (8, 30), (9, 30), (10, 30), (11, 30), (14, 30), (15, 30) };
+            Assert.Equal(expected.Length, slots.Count);
+            for (var i = 0; i < expected.Length; i++)
             {
-                Assert.Equal(Monday.ToDateTime(new TimeOnly(expectedHours[i], 0)), slots[i]);
+                Assert.Equal(Monday.ToDateTime(new TimeOnly(expected[i].Item1, expected[i].Item2)), slots[i]);
             }
         }
 
@@ -38,7 +38,7 @@ namespace GestorEquipos.Tests.Services
         [Fact]
         public void IsValidSlotStart_ExactSlotBoundary_ReturnsTrue()
         {
-            Assert.True(AppointmentScheduleRules.IsValidSlotStart(Monday.ToDateTime(new TimeOnly(9, 0))));
+            Assert.True(AppointmentScheduleRules.IsValidSlotStart(Monday.ToDateTime(new TimeOnly(9, 30))));
         }
 
         [Fact]

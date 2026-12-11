@@ -433,5 +433,56 @@ namespace GestorEquipos.Tests.Services
             Assert.Single(agenda);
             Assert.Equal(caso2Id, agenda[0].CasoId);
         }
+
+        [Fact]
+        public async Task ScheduleWithinTransactionAsync_SlotAlreadyTaken_Throws()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona1 = SeedPersonaAtendida(db, "Persona1");
+            var persona2 = SeedPersonaAtendida(db, "Persona2");
+            var tipoCasoId = SeedTipoCaso(db, requiereAgendarCita: false);
+            var caso1Id = SeedCaso(db, persona1.Id, tipoCasoId);
+            var caso2Id = SeedCaso(db, persona2.Id, tipoCasoId);
+            var service = CreateService(db);
+            var slot = PickFutureSlot();
+
+            await service.ScheduleWithinTransactionAsync(caso1Id, slot, 1);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.ScheduleWithinTransactionAsync(caso2Id, slot, 1));
+
+            Assert.Single(await db.CitasTI.Where(c => c.FechaHora == slot && c.Estado == CitaTIEstado.Programada).ToListAsync());
+        }
+
+        [Fact]
+        public async Task GetWeekAvailabilityAsync_ReturnsFiveWeekdays_WithReservedSlotMarkedUnavailable()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var persona = SeedPersonaAtendida(db, "Persona1");
+            var tipoCasoId = SeedTipoCaso(db, requiereAgendarCita: false);
+            var casoId = SeedCaso(db, persona.Id, tipoCasoId);
+            var service = CreateService(db);
+            var slot = PickFutureSlot();
+
+            await service.ScheduleWithinTransactionAsync(casoId, slot, 1);
+
+            var vm = await service.GetWeekAvailabilityAsync(DateOnly.FromDateTime(slot), AuthBootstrapper.ColaboradorRoleName);
+
+            Assert.Equal(5, vm.Dias.Count);
+            Assert.All(vm.Dias, d => Assert.True(d.Dia.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)));
+            var diaReservado = vm.Dias.Single(d => d.Dia == DateOnly.FromDateTime(slot));
+            var slotReservado = diaReservado.Slots.Single(s => s.FechaHora == slot);
+            Assert.False(slotReservado.Disponible);
+        }
+
+        [Fact]
+        public async Task GetWeekAvailabilityAsync_AuditorRole_Throws()
+        {
+            using var db = TestHelpers.CreateDbContext();
+            var service = CreateService(db);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.GetWeekAvailabilityAsync(DateOnly.FromDateTime(DateTime.Now), AuthBootstrapper.AuditorRoleName));
+        }
     }
 }

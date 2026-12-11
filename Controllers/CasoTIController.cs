@@ -73,7 +73,9 @@ namespace Gestor_Equipos.Controllers
                     .Select(t => t.RequiereAgendarCita)
                     .SingleOrDefaultAsync(HttpContext.RequestAborted);
 
-                if (requiereAgendarCita)
+                // Si ya se agendó por el toggle opcional (vm.CitaFechaHora), no hace falta el
+                // modal de confirmación del flujo obligatorio — la cita ya quedó guardada.
+                if (requiereAgendarCita && !vm.CitaFechaHora.HasValue)
                 {
                     // Flag de una sola vez: TempData se consume automáticamente al leerse en
                     // Details, así que recargar (F5) ya no vuelve a mostrar el modal.

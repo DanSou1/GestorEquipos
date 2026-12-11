@@ -59,6 +59,45 @@
         </div>
     </div>
 
+    <div class="mb-3" data-caso-agendar>
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="agendarCitaToggle" data-caso-agendar-toggle />
+            <label class="form-check-label" for="agendarCitaToggle">¿Deseas agendar una cita para este caso?</label>
+        </div>
+        <div class="form-text mt-0">Si no agendas, el caso queda a disponibilidad de los técnicos.</div>
+        <div class="mt-2 d-none" data-caso-agendar-selected-wrapper>
+            <span class="badge bg-light text-dark border">
+                Horario seleccionado: <span data-caso-agendar-selected-label></span>
+            </span>
+        </div>
+        <input type="hidden" asp-for="CitaFechaHora" data-caso-agendar-input />
+
+        <div class="modal fade" id="agendarCitaGridModal" tabindex="-1" aria-labelledby="agendarCitaGridModalLabel" aria-hidden="true" data-caso-agendar-modal>
+            <div class="modal-dialog modal-lg modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="agendarCitaGridModalLabel">Agendar cita de soporte TI</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-caso-agendar-prev>&larr; Semana anterior</button>
+                            <span class="fw-semibold" data-caso-agendar-week-label></span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-caso-agendar-next>Semana siguiente &rarr;</button>
+                        </div>
+                        <div data-caso-agendar-grid>
+                            <p class="text-muted mb-0">Cargando horarios…</p>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" data-caso-agendar-cancel>Cancelar</button>
+                        <button type="button" class="btn btn-primary" data-caso-agendar-confirm disabled>Usar este horario</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <button type="submit" class="btn btn-primary">Guardar</button>
     <a asp-controller="CasoTI" asp-action="Index" class="btn btn-link">Cancelar</a>
 </form>
@@ -66,4 +105,5 @@
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
     <script src="~/js/casoti-foto-clear.js" asp-append-version="true"></script>
+    <script src="~/js/casoti-agendar-grid.js" asp-append-version="true"></script>
 }
