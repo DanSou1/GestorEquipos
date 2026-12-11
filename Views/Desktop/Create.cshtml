@@ -5,6 +5,17 @@
 
 <h1>Nuevo equipo</h1>
 
+<div class="app-card p-3 mb-3" data-hw-detect>
+    @Html.AntiForgeryToken()
+    <button type="button" class="btn btn-outline-primary btn-sm" data-hw-detect-btn>Detectar Hardware de este PC</button>
+    <a asp-controller="HardwareCapture" asp-action="Instalador" class="ms-2 small">¿Primera vez en este equipo? Descarga el conector</a>
+    <div class="mt-2 small" data-hw-detect-status></div>
+    <div class="mt-2 d-none" data-hw-detect-quickadd>
+        <span class="small" data-hw-detect-quickadd-label></span>
+        <button type="button" class="btn btn-outline-secondary btn-sm ms-2" data-hw-detect-quickadd-btn>+ Agregar al catálogo</button>
+    </div>
+</div>
+
 <form asp-controller="Desktop" asp-action="Create" method="post" enctype="multipart/form-data">
     @Html.AntiForgeryToken()
     <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
@@ -209,4 +220,5 @@
     <partial name="_RemoteFieldsScriptsPartial" />
     <partial name="_DesktopTypeFieldsScriptsPartial" />
     <partial name="_ProcessorDiskFieldsScriptsPartial" />
+    <script src="~/js/desktop-hardware-detect.js" asp-append-version="true"></script>
 }

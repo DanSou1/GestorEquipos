@@ -39,6 +39,7 @@ public class MyDbContext : DbContext
     public DbSet<UserSavedSignature> UserSavedSignatures { get; set; }
     public DbSet<CitaTI> CitasTI { get; set; }
     public DbSet<CasoTIUpdate> CasoTIUpdates { get; set; }
+    public DbSet<HardwareCaptureSession> HardwareCaptureSessions { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -78,6 +79,7 @@ public class MyDbContext : DbContext
         modelBuilder.Entity<UserSavedSignature>().ToTable("UserSavedSignature");
         modelBuilder.Entity<CitaTI>().ToTable("CitaTI");
         modelBuilder.Entity<CasoTIUpdate>().ToTable("CasoTIUpdate");
+        modelBuilder.Entity<HardwareCaptureSession>().ToTable("HardwareCaptureSession");
 
         modelBuilder.Entity<Users>()
             .HasIndex(u => u.Email)
@@ -125,6 +127,10 @@ public class MyDbContext : DbContext
 
         modelBuilder.Entity<CasoTI>()
             .HasIndex(c => c.RatingToken)
+            .IsUnique();
+
+        modelBuilder.Entity<HardwareCaptureSession>()
+            .HasIndex(h => h.Token)
             .IsUnique();
 
         modelBuilder.Entity<MaintenanceChecklist>()
@@ -395,6 +401,12 @@ public class MyDbContext : DbContext
             .HasOne(c => c.CreatedByUserSystem)
             .WithMany()
             .HasForeignKey(c => c.CreatedByUserSystemId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<HardwareCaptureSession>()
+            .HasOne(h => h.GeneratedByUserSystem)
+            .WithMany()
+            .HasForeignKey(h => h.GeneratedByUserSystemId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

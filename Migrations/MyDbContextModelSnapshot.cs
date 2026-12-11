@@ -420,6 +420,92 @@ namespace GestorEquipos.Migrations
                     b.ToTable("DesktopType", (string)null);
                 });
 
+            modelBuilder.Entity("GestorEquipos.Models.HardwareCaptureSession", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CapturedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DetectedAlmacenamientoBusType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int?>("DetectedAlmacenamientoGB")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DetectedAlmacenamientoMediaType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("DetectedIPv4")
+                        .HasMaxLength(45)
+                        .HasColumnType("nvarchar(45)");
+
+                    b.Property<bool?>("DetectedIPv4EsEstatica")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("DetectedMarca")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("DetectedMemoriaRamGB")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DetectedMemoriaRamTipo")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("DetectedModelo")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("DetectedNombreEquipo")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("DetectedProcesador")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("DetectedSerial")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("DetectedSistemaOperativo")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("DetectedTipoEquipo")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("GeneratedByUserSystemId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("Token")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GeneratedByUserSystemId");
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.ToTable("HardwareCaptureSession", (string)null);
+                });
+
             modelBuilder.Entity("GestorEquipos.Models.License", b =>
                 {
                     b.Property<int>("Id")
@@ -1276,6 +1362,17 @@ namespace GestorEquipos.Migrations
                     b.Navigation("Ram");
 
                     b.Navigation("Remote");
+                });
+
+            modelBuilder.Entity("GestorEquipos.Models.HardwareCaptureSession", b =>
+                {
+                    b.HasOne("GestorEquipos.Models.UserSystem", "GeneratedByUserSystem")
+                        .WithMany()
+                        .HasForeignKey("GeneratedByUserSystemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("GeneratedByUserSystem");
                 });
 
             modelBuilder.Entity("GestorEquipos.Models.License", b =>

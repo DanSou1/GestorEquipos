@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace GestorEquipos.Models.Catalogs
 {
     public sealed class ProcessorSeriesOption
@@ -83,6 +85,129 @@ namespace GestorEquipos.Models.Catalogs
             }
 
             return false;
+        }
+
+        // Heurística best-effort para mapear el string crudo que reporta WMI
+        // (Win32_Processor.Name, ej. "Intel(R) Core(TM) i5-10400 CPU @ 2.90GHz") a una
+        // combinación válida de este catálogo — usada por el agente de detección de hardware
+        // (HardwareCaptureService). Nunca inventa una combinación fuera de IsValid(...): si no
+        // hay suficiente confianza, devuelve false (los 4 out quedan vacíos) y el técnico
+        // completa a mano. Comparación insensible a mayúsculas, igual criterio que TryParse.
+        public static bool TryMatchDetected(string? rawCpuName, out string brand, out string family, out string series, out string gen)
+        {
+            brand = family = series = gen = string.Empty;
+            if (string.IsNullOrWhiteSpace(rawCpuName))
+            {
+                return false;
+            }
+
+            if (rawCpuName.Contains("Intel", StringComparison.OrdinalIgnoreCase))
+            {
+                return TryMatchIntel(rawCpuName, out brand, out family, out series, out gen);
+            }
+
+            if (rawCpuName.Contains("AMD", StringComparison.OrdinalIgnoreCase) || rawCpuName.Contains("Ryzen", StringComparison.OrdinalIgnoreCase))
+            {
+                return TryMatchAmd(rawCpuName, out brand, out family, out series, out gen);
+            }
+
+            return false;
+        }
+
+        private static bool TryMatchIntel(string rawCpuName, out string brand, out string family, out string series, out string gen)
+        {
+            brand = "Intel";
+            family = series = gen = string.Empty;
+
+            // El número de modelo no sigue una regla fija de "N dígitos = generación N" — se
+            // prueban los primeros 2 dígitos primero (cubre 10ma gen en adelante, incluyendo
+            // modelos móviles de 4 dígitos como "1255U"/"1165G7") y se cae a 1 dígito si eso no
+            // valida contra el catálogo (cubre modelos pre-10ma gen como "8250U"/"4790").
+            // Nunca se acepta un candidato que no pase IsValid.
+            var coreMatch = Regex.Match(rawCpuName, @"\bi([3579])-([0-9]+)[A-Za-z0-9]*\b", RegexOptions.IgnoreCase);
+            if (coreMatch.Success)
+            {
+                family = "Core";
+                series = $"i{coreMatch.Groups[1].Value}";
+                var modelDigits = coreMatch.Groups[2].Value;
+
+                if (TryBuildValidGen(brand, family, series, modelDigits, prefixLength: 2, out gen)
+                    || TryBuildValidGen(brand, family, series, modelDigits, prefixLength: 1, out gen))
+                {
+                    return true;
+                }
+
+                family = series = gen = string.Empty;
+            }
+
+            foreach (var noSubSeriesFamily in new[] { "Celeron", "Pentium", "Xeon" })
+            {
+                if (rawCpuName.Contains(noSubSeriesFamily, StringComparison.OrdinalIgnoreCase))
+                {
+                    family = noSubSeriesFamily;
+                    series = gen = NoSubSeriesValue;
+                    return IsValid(brand, family, series, gen);
+                }
+            }
+
+            brand = string.Empty;
+            return false;
+        }
+
+        private static bool TryMatchAmd(string rawCpuName, out string brand, out string family, out string series, out string gen)
+        {
+            brand = "AMD";
+            family = series = gen = string.Empty;
+
+            var ryzenMatch = Regex.Match(rawCpuName, @"Ryzen\s*([3579])\s*(\d)\d{3}", RegexOptions.IgnoreCase);
+            if (ryzenMatch.Success)
+            {
+                family = "Ryzen";
+                series = $"Ryzen {ryzenMatch.Groups[1].Value}";
+                gen = $"Serie {ryzenMatch.Groups[2].Value}000";
+                if (IsValid(brand, family, series, gen))
+                {
+                    return true;
+                }
+
+                family = series = gen = string.Empty;
+            }
+
+            foreach (var noSubSeriesFamily in new[] { "Athlon", "EPYC", "A-Series" })
+            {
+                if (rawCpuName.Contains(noSubSeriesFamily, StringComparison.OrdinalIgnoreCase))
+                {
+                    family = noSubSeriesFamily;
+                    series = gen = NoSubSeriesValue;
+                    return IsValid(brand, family, series, gen);
+                }
+            }
+
+            brand = string.Empty;
+            return false;
+        }
+
+        private static bool TryBuildValidGen(string brand, string family, string series, string modelDigits, int prefixLength, out string gen)
+        {
+            gen = string.Empty;
+            if (modelDigits.Length < prefixLength)
+            {
+                return false;
+            }
+
+            if (!int.TryParse(modelDigits.Substring(0, prefixLength), out var genNumber) || genNumber is < 1 or > 16)
+            {
+                return false;
+            }
+
+            var candidate = Gens(genNumber, genNumber)[0];
+            if (!IsValid(brand, family, series, candidate))
+            {
+                return false;
+            }
+
+            gen = candidate;
+            return true;
         }
 
         private static ProcessorSeriesOption? FindSeries(string brand, string family, string series)

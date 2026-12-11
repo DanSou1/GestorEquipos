@@ -52,6 +52,7 @@ builder.Services.AddScoped<ITipoCasoService, TipoCasoService>();
 builder.Services.AddScoped<ICasoTIService, CasoTIService>();
 builder.Services.AddScoped<IFileStorageService, LocalFileStorageService>();
 builder.Services.AddScoped<ICitaTIService, CitaTIService>();
+builder.Services.AddScoped<IHardwareCaptureService, HardwareCaptureService>();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -112,6 +113,20 @@ builder.Services.AddRateLimiter(options =>
         {
             Window = TimeSpan.FromMinutes(1),
             PermitLimit = passwordResetPermitLimit,
+            QueueLimit = 0
+        }));
+
+    // Protege HardwareCaptureController.Captura, el único endpoint [AllowAnonymous] que no es
+    // de login/reset — lo llama el agente local instalado en la PC del técnico, no un humano, así
+    // que el límite es generoso (y una IP compartida por NAT de oficina no debería bloquear a
+    // varios técnicos reportando casi al mismo tiempo).
+    var hwCapturePermitLimit = builder.Environment.EnvironmentName == "Testing" ? int.MaxValue : 20;
+    options.AddPolicy("hw-capture", context => RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        factory: _ => new FixedWindowRateLimiterOptions
+        {
+            Window = TimeSpan.FromMinutes(1),
+            PermitLimit = hwCapturePermitLimit,
             QueueLimit = 0
         }));
 });
