@@ -1,6 +1,8 @@
 // Botón "Detectar Hardware de este PC" en Desktop/Create.cshtml. Vanilla, sin librerías — patrón
 // fetch + antiforgery igual que cargo-quick-add.js. Flujo: POST /HardwareCapture/Iniciar (token)
-// -> navega a gestorequipos-hw://token=X (dispara el agente local si está instalado) -> polling
+// -> abre gestorequipos-hw://token=X en un iframe oculto (dispara el agente local si está
+// instalado en ESTA pc; el esquema se registra por máquina, no por usuario/sesión — si no está
+// instalado aquí, el iframe falla solo, sin tumbar la página ni perder el formulario) -> polling
 // GET /HardwareCapture/Resultado hasta "Listo" -> aplica valores ya resueltos a los selects
 // existentes (sin tocar _ProcessorDiskFieldsScriptsPartial.cshtml ni
 // _DesktopTypeFieldsScriptsPartial.cshtml, solo set value + dispatchEvent('change') en la
@@ -26,6 +28,24 @@
     var INSTALL_HINT_MS = 5000;
     var TIMEOUT_MS = 60000;
     var currentToken = null;
+
+    // El esquema gestorequipos-hw:// solo esta registrado en el SO de la PC donde se instalo
+    // el conector (HKCU, por maquina). Si se intenta abrir con window.location.href en una PC
+    // sin el conector, el navegador responde ERR_UNKNOWN_URL_SCHEME reemplazando la pagina
+    // completa -> se pierde el formulario sin que nunca haya habido submit. Un iframe oculto
+    // contiene esa falla: si el esquema no existe, solo falla el iframe, la pagina y el
+    // polling siguen intactos y el usuario sigue viendo los mensajes de estado normales.
+    function tryOpenProtocol(url) {
+        var iframe = document.createElement('iframe');
+        iframe.style.display = 'none';
+        iframe.src = url;
+        document.body.appendChild(iframe);
+        setTimeout(function () {
+            if (iframe.parentNode) {
+                iframe.parentNode.removeChild(iframe);
+            }
+        }, 1000);
+    }
 
     function setValueAndDispatch(select, value) {
         if (!select || value === null || value === undefined || value === '') {
@@ -175,7 +195,7 @@
             })
             .then(function (data) {
                 currentToken = data.token;
-                window.location.href = 'gestorequipos-hw://token=' + data.token;
+                tryOpenProtocol('gestorequipos-hw://token=' + data.token);
                 setTimeout(function () { poll(data.token, 0, false); }, POLL_INTERVAL_MS);
             })
             .catch(function () {
