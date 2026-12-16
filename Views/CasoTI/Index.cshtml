@@ -45,7 +45,7 @@
     </select>
     @if (tipoCasoOptions is not null)
     {
-        <select name="TipoCasoId" class="form-select" style="max-width: 200px;">
+        <select name="TipoCasoId" class="form-select" style="max-width: 200px;" data-searchable-select>
             <option value="">Todos los tipos</option>
             @foreach (var item in tipoCasoOptions)
             {
@@ -55,7 +55,7 @@
     }
     @if (tecnicoOptions is not null)
     {
-        <select name="TecnicoUserSystemId" class="form-select" style="max-width: 220px;">
+        <select name="TecnicoUserSystemId" class="form-select" style="max-width: 220px;" data-searchable-select>
             <option value="">Todos los técnicos</option>
             @foreach (var item in tecnicoOptions)
             {
@@ -125,3 +125,7 @@
         <p class="text-muted p-3 mb-0">No hay casos TI registrados.</p>
     }
 </div>
+
+@section Scripts {
+    <script src="~/js/searchable-select.js" asp-append-version="true"></script>
+}

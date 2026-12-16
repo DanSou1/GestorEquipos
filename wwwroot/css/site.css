@@ -40,3 +40,27 @@ html {
 body {
   margin-bottom: 60px;
 }
+
+.searchable-select-menu {
+  top: 100%;
+  left: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  z-index: 1050;
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+}
+
+.searchable-select-menu .list-group-item-action.searchable-select-highlight,
+.searchable-select-menu .list-group-item-action:hover {
+  background-color: #e9f1ff;
+}
+
+.searchable-select-source {
+  position: absolute;
+  opacity: 0;
+  height: 0;
+  width: 0;
+  padding: 0;
+  border: 0;
+  pointer-events: none;
+}

@@ -22,7 +22,7 @@
     {
         <div class="mb-3">
             <label asp-for="PersonaUserId" class="form-label">Persona que recibe el soporte</label>
-            <select asp-for="PersonaUserId" asp-items="personaOptions" class="form-select">
+            <select asp-for="PersonaUserId" asp-items="personaOptions" class="form-select" data-searchable-select>
                 <option value="">-- Selecciona una persona --</option>
             </select>
             <span asp-validation-for="PersonaUserId" class="text-danger"></span>
@@ -31,7 +31,7 @@
 
     <div class="mb-3">
         <label asp-for="TipoCasoId" class="form-label">Tipo de caso</label>
-        <select asp-for="TipoCasoId" asp-items="tipoCasoOptions" class="form-select">
+        <select asp-for="TipoCasoId" asp-items="tipoCasoOptions" class="form-select" data-searchable-select>
             <option value="">-- Selecciona un tipo --</option>
         </select>
         <span asp-validation-for="TipoCasoId" class="text-danger"></span>
@@ -106,4 +106,5 @@
     <partial name="_ValidationScriptsPartial" />
     <script src="~/js/casoti-foto-clear.js" asp-append-version="true"></script>
     <script src="~/js/casoti-agendar-grid.js" asp-append-version="true"></script>
+    <script src="~/js/searchable-select.js" asp-append-version="true"></script>
 }
