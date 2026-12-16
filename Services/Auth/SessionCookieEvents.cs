@@ -11,10 +11,12 @@ namespace Gestor_Equipos.Services.Auth
     {
         public const string SecurityStampClaimType = "SecurityStamp";
         private readonly MyDbContext _dbContext;
+        private readonly ILogger<SessionCookieEvents> _logger;
 
-        public SessionCookieEvents(MyDbContext dbContext)
+        public SessionCookieEvents(MyDbContext dbContext, ILogger<SessionCookieEvents> logger)
         {
             _dbContext = dbContext;
+            _logger = logger;
         }
 
         public override async Task ValidatePrincipal(CookieValidatePrincipalContext context)
@@ -29,7 +31,7 @@ namespace Gestor_Equipos.Services.Auth
                 || string.IsNullOrWhiteSpace(roleClaim)
                 || !Guid.TryParseExact(stampClaim, "D", out var stamp) || stamp == Guid.Empty)
             {
-                await RejectAsync(context);
+                await RejectAsync(context, $"claims ausentes o invalidos (accountClaim='{accountClaim}', personClaim='{personClaim}', roleClaim='{roleClaim}', stampClaim='{stampClaim}')");
                 return;
             }
 
@@ -44,10 +46,25 @@ namespace Gestor_Equipos.Services.Auth
                 })
                 .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
 
-            if (account is null || !account.Activo || account.UserId != personId
-                || account.SecurityStamp != stamp || !string.Equals(account.RoleName, roleClaim, StringComparison.Ordinal))
+            if (account is null)
             {
-                await RejectAsync(context);
+                await RejectAsync(context, $"UserSystemId={accountId} ya no existe en BD");
+            }
+            else if (!account.Activo)
+            {
+                await RejectAsync(context, $"UserSystemId={accountId} cuenta inactiva");
+            }
+            else if (account.UserId != personId)
+            {
+                await RejectAsync(context, $"UserSystemId={accountId} UserId del claim ({personId}) no coincide con BD ({account.UserId})");
+            }
+            else if (account.SecurityStamp != stamp)
+            {
+                await RejectAsync(context, $"UserSystemId={accountId} SecurityStamp del claim no coincide con BD (rotado por cambio de contrasena/reactivacion)");
+            }
+            else if (!string.Equals(account.RoleName, roleClaim, StringComparison.Ordinal))
+            {
+                await RejectAsync(context, $"UserSystemId={accountId} rol del claim ('{roleClaim}') no coincide con BD ('{account.RoleName}')");
             }
         }
 
@@ -57,8 +74,9 @@ namespace Gestor_Equipos.Services.Auth
             return claims?.Length == 1 ? claims[0].Value : null;
         }
 
-        private static async Task RejectAsync(CookieValidatePrincipalContext context)
+        private async Task RejectAsync(CookieValidatePrincipalContext context, string reason)
         {
+            _logger.LogWarning("[SessionCookieEvents] Sesion rechazada en {Path}: {Reason}", context.HttpContext.Request.Path, reason);
             context.RejectPrincipal();
             context.ShouldRenew = false;
             await context.HttpContext.SignOutAsync(context.Scheme.Name);

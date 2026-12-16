@@ -129,7 +129,7 @@ public class AvailabilityAndSessionTests
             var scheme = new AuthenticationScheme("Cookies", null, typeof(CookieAuthenticationHandler));
             var validation = new CookieValidatePrincipalContext(http, scheme, new CookieAuthenticationOptions(),
                 new AuthenticationTicket(principal, "Cookies"));
-            await new SessionCookieEvents(db).ValidatePrincipal(validation);
+            await new SessionCookieEvents(db, NullLogger<SessionCookieEvents>.Instance).ValidatePrincipal(validation);
             Assert.NotNull(validation.Principal);
             protectedWorkReached = true;
         }, NullLogger<DatabaseAvailabilityMiddleware>.Instance);
@@ -185,7 +185,7 @@ public class AvailabilityAndSessionTests
         var scheme = new AuthenticationScheme("Cookies", null, typeof(CookieAuthenticationHandler));
         var validation = new CookieValidatePrincipalContext(http, scheme, new CookieAuthenticationOptions(),
             new AuthenticationTicket(principal, "Cookies"));
-        await new SessionCookieEvents(db).ValidatePrincipal(validation);
+        await new SessionCookieEvents(db, NullLogger<SessionCookieEvents>.Instance).ValidatePrincipal(validation);
         Assert.Equal(rejected, validation.Principal is null);
         Assert.Equal(rejected, auth.SignedOut);
     }
